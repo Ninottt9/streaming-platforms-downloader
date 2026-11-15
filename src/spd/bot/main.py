@@ -10,6 +10,7 @@ import sys
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand
 
+from spd.bot.access import Access
 from spd.bot.cache import Cache
 from spd.bot.handlers import App, build_router
 from spd.bot.jobs import JobRunner
@@ -28,13 +29,13 @@ def check_settings(settings: Settings) -> list[str]:
     if not settings.telegram_bot_token:
         problems.append("TELEGRAM_BOT_TOKEN is not set (create a bot with @BotFather).")
     try:
-        if not settings.allowed_user_id_set:
+        if not settings.admin_user_id_list:
             problems.append(
-                "ALLOWED_USER_IDS is empty. The bot is private: list the Telegram user IDs "
-                "that may use it, separated by commas."
+                "ALLOWED_USER_IDS is empty. The bot is private: put your own Telegram user "
+                "ID there (more IDs separated by commas)."
             )
     except ValueError:
-        problems.append("ALLOWED_USER_IDS must be numbers separated by commas.")
+        problems.append("ALLOWED_USER_IDS and ADMIN_USER_IDS must be numbers separated by commas.")
     return problems
 
 
@@ -61,19 +62,21 @@ async def main(settings: Settings) -> None:
         default_format=settings.default_format,
     )
     dispatcher = Dispatcher()
-    dispatcher.include_router(build_router(app, settings.allowed_user_id_set))
+    access = Access(cache, settings.allowed_user_id_list, settings.admin_user_id_list)
+    dispatcher.include_router(build_router(app, access))
     try:
         await bot.set_my_commands(
             [
                 BotCommand(command="format", description="Choose m4a or mp3"),
                 BotCommand(command="cancel", description="Stop the current download"),
                 BotCommand(command="help", description="How to use the bot"),
+                BotCommand(command="users", description="Owner: manage who has access"),
             ]
         )
         me = await bot.get_me()
         log.info(
             "Bot @%s is running for %d allowed user(s).", me.username,
-            len(settings.allowed_user_id_set),
+            access.count_allowed(),
         )  # fmt: skip
         await dispatcher.start_polling(bot, allowed_updates=["message", "callback_query"])
     finally:

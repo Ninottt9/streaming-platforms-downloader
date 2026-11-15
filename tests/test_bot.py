@@ -10,14 +10,18 @@ import pytest
 from PIL import Image
 
 from spd.bot import jobs
+from spd.bot.access import Access
 from spd.bot.cache import Cache
 from spd.bot.handlers import (
     AllowlistMiddleware,
     App,
     confirm_label,
     confirm_text,
+    decide_access,
     extract_links,
     handle_link,
+    notify_admins,
+    users_view,
 )
 from spd.bot.jobs import Job, JobRunner, Outcome, continue_label, summarize
 from spd.bot.main import check_settings
@@ -495,26 +499,150 @@ class FakeEvent:
         self.answers.append(text)
 
 
-def test_non_allowlisted_user_is_refused_and_nothing_runs():
-    guard = AllowlistMiddleware(frozenset({USER}))
-    ran = []
+OWNER, FRIEND, STRANGER = 1, 2, 666
 
-    async def handler(event, data):
-        ran.append(event)
+
+def person(user_id, name="Anna", username="anna"):
+    return SimpleNamespace(id=user_id, full_name=name, username=username)
+
+
+def make_access(cache, admins=None):
+    return Access(cache, [OWNER, FRIEND], admins or [OWNER])
+
+
+def guard_call(guard, user):
+    """Send one message from `user` through the allowlist; returns (handled, replies)."""
+    event, ran = FakeEvent(), []
+
+    async def handler(event_, data):
+        ran.append(1)
         return "handled"
 
-    async def scenario():
-        stranger, friend, anonymous = FakeEvent(), FakeEvent(), FakeEvent()
-        a = await guard(handler, stranger, {"event_from_user": SimpleNamespace(id=666)})
-        b = await guard(handler, friend, {"event_from_user": SimpleNamespace(id=USER)})
-        c = await guard(handler, anonymous, {})
-        return a, b, c, stranger, friend, anonymous
+    data = {"event_from_user": user} if user is not None else {}
+    asyncio.run(guard(handler, event, data))
+    return bool(ran), event.answers
 
-    a, b, c, stranger, friend, anonymous = asyncio.run(scenario())
-    assert (a, b, c) == (None, "handled", None)
-    assert ran == [friend]
-    assert "private" in stranger.answers[0] and "666" in stranger.answers[0]
-    assert friend.answers == [] and len(anonymous.answers) == 1
+
+def test_listed_users_pass_and_strangers_do_not(cache):
+    notified = []
+
+    async def notify(who):
+        notified.append(who)
+
+    guard = AllowlistMiddleware(make_access(cache), notify)
+    assert guard_call(guard, person(OWNER)) == (True, [])
+    assert guard_call(guard, person(FRIEND)) == (True, [])
+    handled, replies = guard_call(guard, person(STRANGER))
+    assert not handled and "private" in replies[0] and "asked the owner" in replies[0]
+    assert guard_call(guard, None) == (False, [])  # nobody to answer
+    assert [n.user_id for n in notified] == [STRANGER]
+
+
+def test_a_stranger_triggers_exactly_one_request(cache):
+    notified = []
+
+    async def notify(who):
+        notified.append(who.label)
+
+    guard = AllowlistMiddleware(make_access(cache), notify)
+    first = guard_call(guard, person(STRANGER))[1][0]
+    second = guard_call(guard, person(STRANGER))[1][0]
+    third = guard_call(guard, person(STRANGER))[1][0]
+    assert "asked the owner" in first
+    assert "still waiting" in second and "still waiting" in third
+    assert notified == ["Anna (@anna), ID 666"]  # the owner is not spammed
+
+
+def test_allow_ignore_remove_and_unblock(cache):
+    access = make_access(cache)
+    guard = AllowlistMiddleware(access)
+    guard_call(guard, person(STRANGER))
+    assert access.status(STRANGER) == "pending" and not access.is_allowed(STRANGER)
+
+    access.allow(STRANGER)
+    assert guard_call(guard, person(STRANGER)) == (True, [])
+    assert access.count_allowed() == 3
+
+    access.remove(STRANGER)  # removed: a stranger again, may ask again
+    assert "asked the owner" in guard_call(guard, person(STRANGER))[1][0]
+
+    access.ignore(STRANGER)
+    handled, replies = guard_call(guard, person(STRANGER))
+    assert not handled and replies == ["⛔ This bot is private."]  # no more requests
+    assert access.request(STRANGER, "Anna", "anna") is False
+
+    access.remove(STRANGER)  # unblocked
+    assert access.status(STRANGER) is None
+
+
+def test_env_users_cannot_be_locked_out(cache):
+    access = make_access(cache)
+    access.ignore(OWNER)
+    access.remove(FRIEND)
+    assert access.is_allowed(OWNER) and access.is_allowed(FRIEND)
+    assert access.is_admin(OWNER) and not access.is_admin(FRIEND)
+    # An admin who is not in ALLOWED_USER_IDS can still use the bot.
+    assert Access(cache, [FRIEND], [OWNER]).is_allowed(OWNER)
+
+
+def test_access_survives_restart(tmp_path):
+    path = tmp_path / "bot.sqlite3"
+    first = Cache(path)
+    access = Access(first, [OWNER], [OWNER])
+    access.request(STRANGER, "Anna", "anna")
+    access.allow(STRANGER)
+    first.close()
+    second = Cache(path)
+    assert Access(second, [OWNER], [OWNER]).is_allowed(STRANGER)
+    second.close()
+
+
+def test_admin_is_notified_with_buttons_and_decides(cache, tmp_path):
+    async def scenario():
+        app, gateway = make_app(cache, tmp_path, scripted_download([]))
+        access = make_access(cache, admins=[OWNER, 7])
+        access.request(STRANGER, "Anna", "anna")
+        await notify_admins(app, access, access.person(STRANGER))
+        requests = list(gateway.texts)
+        allowed = await decide_access(app, access, "allow", STRANGER)
+        welcome = gateway.texts[-1]
+        removed = await decide_access(app, access, "remove", STRANGER)
+        access.request(STRANGER, "Anna", "anna")
+        denied = await decide_access(app, access, "deny", STRANGER)
+        return access, requests, allowed, welcome, removed, denied
+
+    access, requests, allowed, welcome, removed, denied = asyncio.run(scenario())
+    assert [chat for chat, _, _ in requests] == [OWNER, 7]  # every admin is asked
+    _, text, buttons = requests[0]
+    assert text == "🔔 Anna (@anna), ID 666 wants to use the bot."
+    assert buttons == [("✅ Allow", "acc:allow:666"), ("🚫 Ignore", "acc:deny:666")]
+    assert allowed == "✅ Anna (@anna), ID 666 can now use the bot."
+    assert welcome[0] == STRANGER and "You now have access" in welcome[1]  # they are told
+    assert "no longer has access" in removed
+    assert "ignored and cannot ask again" in denied and access.status(STRANGER) == "ignored"
+
+
+def test_users_view_lists_everyone_with_the_right_buttons(cache):
+    access = make_access(cache)
+    text, buttons = users_view(access)
+    assert "Always allowed (from .env): 1, 2" in text and "Nobody else yet" in text
+    assert buttons == []
+
+    access.request(10, "Anna", "anna")
+    access.allow(10)
+    access.request(11, "Bob", None)
+    access.request(12, "Eve", "eve")
+    access.ignore(12)
+    text, buttons = users_view(access)
+    assert "✅ Allowed:\n• Anna (@anna), ID 10" in text
+    assert "⏳ Waiting for your decision:\n• Bob, ID 11" in text
+    assert "🚫 Ignored:\n• Eve (@eve), ID 12" in text
+    assert buttons == [
+        ("✅ Allow Bob", "acc:allow:11"),
+        ("🚫 Ignore Bob", "acc:deny:11"),
+        ("❌ Remove Anna", "acc:remove:10"),
+        ("↩️ Unblock Eve", "acc:unblock:12"),
+    ]
 
 
 def make_app(cache, tmp_path, download, resolve=None, max_items=100):
@@ -609,8 +737,12 @@ def test_bot_refuses_to_start_without_token_or_allowlist():
     assert len(check_settings(empty)) == 2
     bad = Settings(_env_file=None, telegram_bot_token="t", allowed_user_ids="abc")
     assert "numbers" in check_settings(bad)[0]
-    good = Settings(_env_file=None, telegram_bot_token="t", allowed_user_ids="1, 2;3")
-    assert check_settings(good) == [] and good.allowed_user_id_set == {1, 2, 3}
+    good = Settings(_env_file=None, telegram_bot_token="t", allowed_user_ids="5, 2;3")
+    assert check_settings(good) == [] and good.allowed_user_id_set == {5, 2, 3}
+    assert good.admin_user_id_list == [5]  # the first listed ID is the owner
+    explicit = Settings(_env_file=None, telegram_bot_token="t", allowed_user_ids="5",
+                        admin_user_ids="8,9")  # fmt: skip
+    assert explicit.admin_user_id_list == [8, 9]
 
 
 def test_thumbnail_fits_telegram_limits():

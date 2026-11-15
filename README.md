@@ -54,9 +54,10 @@ Setup:
 1. In Telegram, talk to [@BotFather](https://t.me/BotFather), send `/newbot`
    and follow the prompts. It gives you a token.
 2. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN`.
-3. Set `ALLOWED_USER_IDS` to your numeric Telegram ID. If you do not know it,
-   put any number there for now, start the bot and send it a message: the
-   refusal tells you your ID. Add friends the same way, separated by commas.
+3. Set `ALLOWED_USER_IDS` to your own numeric Telegram ID (ask
+   [@userinfobot](https://t.me/userinfobot) if you do not know it). The first
+   ID listed is the owner. Friends do not need to be listed here; see
+   "Letting people in" below.
 4. Start it:
 
 ```
@@ -82,6 +83,20 @@ Using it:
   containing it, re-sends it instantly without downloading.
 - Files over 50 MB (about 50 minutes of m4a) cannot be sent by a bot and are
   reported as failed.
+
+Letting people in:
+
+- When someone new writes to the bot, they are told it is private and that the
+  owner has been asked. The owner gets a message with the person's name, username
+  and ID, and **Allow** / **Ignore** buttons.
+- Allow takes effect at once, without editing `.env` or restarting, and the
+  person is told they are in. Ignore silences them: no further requests.
+- Each person triggers one request only, however often they write.
+- `/users` (owner only) lists everyone and has buttons to remove someone, decide
+  on waiting requests, or unblock an ignored person.
+- IDs in `ALLOWED_USER_IDS` always have access and cannot be removed from
+  Telegram, so the owner cannot be locked out. `ADMIN_USER_IDS` names other
+  people who receive requests; by default it is the first allowed ID.
 
 The bot keeps its cache database and temporary files in `DATA_DIR` (default
 `data/`). Temporary files are deleted as soon as a track is sent.

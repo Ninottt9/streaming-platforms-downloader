@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS prefs (
     user_id INTEGER PRIMARY KEY,
     format  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS users (
+    user_id    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    username   TEXT,
+    status     TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS pending (
     token      TEXT PRIMARY KEY,
     user_id    INTEGER NOT NULL,
@@ -103,6 +110,51 @@ class Cache:
             self._db.execute(
                 "INSERT OR REPLACE INTO prefs (user_id, format) VALUES (?, ?)", (user_id, fmt)
             )
+
+    # --- people (access requests and decisions) -----------------------------------------
+
+    def get_user(self, user_id: int) -> tuple[str, str | None, str] | None:
+        """(name, username, status) or None for someone never seen."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT name, username, status FROM users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+
+    def user_status(self, user_id: int) -> str | None:
+        row = self.get_user(user_id)
+        return row[2] if row else None
+
+    def set_user(self, user_id: int, name: str, username: str | None, status: str) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO users (user_id, name, username, status, created_at) "
+                "VALUES (?,?,?,?,?)",
+                (user_id, name, username, status, time.time()),
+            )
+
+    def set_user_status(self, user_id: int, status: str) -> None:
+        with self._lock, self._db:
+            changed = self._db.execute(
+                "UPDATE users SET status = ? WHERE user_id = ?", (status, user_id)
+            ).rowcount
+            if not changed:
+                self._db.execute(
+                    "INSERT INTO users (user_id, name, username, status, created_at) "
+                    "VALUES (?, '', NULL, ?, ?)",
+                    (user_id, status, time.time()),
+                )
+
+    def delete_user(self, user_id: int) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+
+    def list_users(self, status: str) -> list[tuple[int, str, str | None, str]]:
+        with self._lock:
+            return self._db.execute(
+                "SELECT user_id, name, username, status FROM users WHERE status = ? "
+                "ORDER BY created_at",
+                (status,),
+            ).fetchall()
 
     # --- pending playlist runs --------------------------------------------------------
 

@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     telegram_bot_token: str | None = None
     allowed_user_ids: str = ""
+    # Who gets access requests and may use /users. Empty = the first allowed ID.
+    admin_user_ids: str = ""
 
     @field_validator(
         "ytdlp_cookies_file",
@@ -61,10 +63,23 @@ class Settings(BaseSettings):
             lyrics=self.fetch_lyrics,
         )
 
+    @staticmethod
+    def _ids(text: str) -> list[int]:
+        parts = text.replace(";", ",").split(",")
+        return list(dict.fromkeys(int(p) for p in parts if p.strip()))
+
+    @property
+    def allowed_user_id_list(self) -> list[int]:
+        return self._ids(self.allowed_user_ids)
+
     @property
     def allowed_user_id_set(self) -> frozenset[int]:
-        parts = self.allowed_user_ids.replace(";", ",").split(",")
-        return frozenset(int(p) for p in parts if p.strip())
+        return frozenset(self.allowed_user_id_list)
+
+    @property
+    def admin_user_id_list(self) -> list[int]:
+        """Explicit admins, else the first allowed ID (the owner)."""
+        return self._ids(self.admin_user_ids) or self.allowed_user_id_list[:1]
 
 
 @lru_cache

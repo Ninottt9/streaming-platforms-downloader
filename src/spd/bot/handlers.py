@@ -13,8 +13,9 @@ from aiogram import BaseMiddleware, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
+from spd.bot.access import ALLOWED, IGNORED, PENDING, Access, Person
 from spd.bot.cache import Cache
-from spd.bot.jobs import Gateway, Job, JobRunner, short
+from spd.bot.jobs import Buttons, Gateway, Job, JobRunner, short
 from spd.bot.queue import JobQueue
 from spd.core import service
 from spd.core.detect import detect, normalize_url, url_item_key
@@ -54,11 +55,21 @@ class App:
         return self.default_format if self.default_format in BOT_FORMATS else AudioFormat.M4A
 
 
-class AllowlistMiddleware(BaseMiddleware):
-    """Private bot: anyone not on the list gets a refusal and no handler runs."""
+PRIVATE = "⛔ This bot is private."
 
-    def __init__(self, allowed: frozenset[int]) -> None:
-        self.allowed = allowed
+
+class AllowlistMiddleware(BaseMiddleware):
+    """Private bot: for anyone without access no handler runs.
+
+    A stranger's first message is passed on to the admins as an access request
+    (once); after that they are told to wait, or nothing more if ignored.
+    """
+
+    def __init__(
+        self, access: Access, notify: Callable[[Person], Awaitable[None]] | None = None
+    ) -> None:
+        self.access = access
+        self.notify = notify
 
     async def __call__(
         self,
@@ -67,11 +78,27 @@ class AllowlistMiddleware(BaseMiddleware):
         data: dict[str, Any],
     ) -> Any:
         user = data.get("event_from_user")
-        if user is not None and user.id in self.allowed:
+        if user is not None and self.access.is_allowed(user.id):
             return await handler(event, data)
-        user_id = getattr(user, "id", "unknown")
-        log.info("Refused user %s", user_id)
-        text = f"⛔ This bot is private.\nYour Telegram ID is {user_id}; ask the owner to add it."
+        if user is None:
+            return None  # e.g. a channel post: nobody to answer
+
+        status = self.access.status(user.id)
+        if status == IGNORED:
+            text = PRIVATE
+        elif self.access.request(user.id, user.full_name or "", user.username):
+            log.info("Access request from %s", user.id)
+            text = (
+                f"{PRIVATE}\nI've asked the owner to let you in. "
+                "You'll get a message here if they do."
+            )
+            if self.notify is not None:
+                try:
+                    await self.notify(self.access.person(user.id))
+                except Exception:
+                    log.exception("Could not notify the admins")
+        else:
+            text = f"{PRIVATE}\n⏳ Your request is still waiting for the owner."
         try:
             if isinstance(event, CallbackQuery):
                 await event.answer(text, show_alert=True)
@@ -80,6 +107,41 @@ class AllowlistMiddleware(BaseMiddleware):
         except Exception as exc:
             log.debug("Could not send refusal: %s", exc)
         return None
+
+
+def users_view(access: Access) -> tuple[str, Buttons]:
+    """The /users message: who has access, with buttons to change it."""
+    fixed = ", ".join(str(i) for i in sorted(access.fixed))
+    allowed = access.people(ALLOWED)
+    waiting = access.people(PENDING)
+    ignored = access.people(IGNORED)
+    lines = [f"👑 Always allowed (from .env): {fixed}"]
+    buttons: Buttons = []
+
+    def section(title: str, people: list[Person]) -> None:
+        if people:
+            lines.append("")
+            lines.append(title)
+            lines.extend(f"• {person.label}" for person in people)
+
+    section("✅ Allowed:", allowed)
+    section("⏳ Waiting for your decision:", waiting)
+    section("🚫 Ignored:", ignored)
+    if not (allowed or waiting or ignored):
+        lines.append("")
+        lines.append("Nobody else yet. When someone new writes to the bot, you get a request here.")
+    for person in waiting:
+        buttons.append((f"✅ Allow {person.name or person.user_id}", f"acc:allow:{person.user_id}"))
+        buttons.append((f"🚫 Ignore {person.name or person.user_id}", f"acc:deny:{person.user_id}"))
+    for person in allowed:
+        buttons.append(
+            (f"❌ Remove {person.name or person.user_id}", f"acc:remove:{person.user_id}")
+        )
+    for person in ignored:
+        buttons.append(
+            (f"↩️ Unblock {person.name or person.user_id}", f"acc:unblock:{person.user_id}")
+        )
+    return "\n".join(lines), buttons
 
 
 def extract_links(text: str | None) -> list[str]:
@@ -189,16 +251,89 @@ async def handle_link(app: App, *, user_id: int, chat_id: int, url: str) -> None
     )
 
 
-def build_router(app: App, allowed: frozenset[int]) -> Router:
+async def notify_admins(app: App, access: Access, person: Person) -> None:
+    """Tell every admin that someone new wants in, with buttons to decide."""
+    text = f"🔔 {person.label} wants to use the bot."
+    buttons = [
+        ("✅ Allow", f"acc:allow:{person.user_id}"),
+        ("🚫 Ignore", f"acc:deny:{person.user_id}"),
+    ]
+    for admin in access.admins:
+        try:
+            await app.gateway.send_text(admin, text, buttons)
+        except Exception as exc:  # an admin who never started the bot cannot be written to
+            log.warning("Could not notify admin %s: %s", admin, exc)
+
+
+async def decide_access(app: App, access: Access, action: str, user_id: int) -> str:
+    """Apply an admin's button press; returns the line to show the admin."""
+    who = access.person(user_id).label
+    if action == "allow":
+        access.allow(user_id)
+        try:
+            await app.gateway.send_text(
+                user_id, "✅ You now have access. Send me a link to a track, album or playlist."
+            )
+        except Exception as exc:
+            log.warning("Could not tell %s they were let in: %s", user_id, exc)
+        return f"✅ {who} can now use the bot."
+    if action == "deny":
+        access.ignore(user_id)
+        return f"🚫 {who} is ignored and cannot ask again. Undo with /users."
+    if action == "remove":
+        access.remove(user_id)
+        return f"❌ {who} no longer has access."
+    if action == "unblock":
+        access.remove(user_id)
+        return f"↩️ {who} is unblocked and may ask again."
+    return "Unknown action."
+
+
+def build_router(app: App, access: Access) -> Router:
     router = Router()
-    guard = AllowlistMiddleware(allowed)
+
+    async def notify(person: Person) -> None:
+        await notify_admins(app, access, person)
+
+    guard = AllowlistMiddleware(access, notify)
     router.message.outer_middleware(guard)
     router.callback_query.outer_middleware(guard)
 
     @router.message(CommandStart())
     @router.message(Command("help"))
     async def help_command(message: Message) -> None:
-        await message.answer(HELP)
+        extra = "\n/users — manage who has access" if access.is_admin(message.from_user.id) else ""
+        await message.answer(HELP + extra)
+
+    @router.message(Command("users"))
+    async def users_command(message: Message) -> None:
+        if not access.is_admin(message.from_user.id):
+            await message.answer("Only the owner can manage access.")
+            return
+        text, buttons = users_view(access)
+        await app.gateway.send_text(message.chat.id, text, buttons)
+
+    @router.callback_query(F.data.startswith("acc:"))
+    async def access_button(callback: CallbackQuery) -> None:
+        if not access.is_admin(callback.from_user.id):
+            await callback.answer("Only the owner can do this.", show_alert=True)
+            return
+        try:
+            _, action, raw = callback.data.split(":")
+            user_id = int(raw)
+        except ValueError:
+            await callback.answer("Unknown button.")
+            return
+        result = await decide_access(app, access, action, user_id)
+        await callback.answer(result[:190])
+        if callback.message is None:
+            return
+        chat_id, message_id = callback.message.chat.id, callback.message.message_id
+        if action in ("remove", "unblock"):  # pressed in the /users list: refresh it
+            text, buttons = users_view(access)
+            await app.gateway.edit_text(chat_id, message_id, f"{result}\n\n{text}", buttons)
+        else:
+            await app.gateway.edit_text(chat_id, message_id, result)
 
     @router.message(Command("format"))
     async def format_command(message: Message) -> None:
