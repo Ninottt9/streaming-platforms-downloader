@@ -1,0 +1,42 @@
+[project]
+name = "spd"
+version = "0.1.0"
+description = "All-in-one media downloader: any supported link -> tagged music file (CLI + Telegram bot)"
+authors = [
+    { name = "Maksym Kazhaiev", email = "mkazhaev746@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "mutagen",
+    "pillow",
+    "pydantic-settings",
+    "rich",
+    "typer",
+    # Deliberately unpinned: yt-dlp breaks without frequent updates.
+    # Upgrade with: uv lock --upgrade-package yt-dlp && uv sync
+    # curl-cffi: browser impersonation, which TikTok and some other sites expect.
+    "yt-dlp[default,curl-cffi]",
+]
+
+[project.scripts]
+spd = "spd.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

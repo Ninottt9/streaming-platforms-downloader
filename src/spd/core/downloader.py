@@ -1,0 +1,245 @@
+"""The only place that talks to yt-dlp: options, format selection, hooks, errors."""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
+from itertools import islice
+from pathlib import Path
+from typing import Any
+
+import yt_dlp
+from yt_dlp.utils import DownloadError
+
+from spd.core.models import AudioFormat, SpdError
+
+log = logging.getLogger(__name__)
+
+# (downloaded_bytes, total_bytes or None)
+ByteHook = Callable[[int, int | None], None]
+PostprocessHook = Callable[[], None]
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_MAX_URL_HOPS = 5
+
+
+@dataclass(frozen=True)
+class FormatPlan:
+    """What to ask yt-dlp for, and what FFmpegExtractAudio should produce."""
+
+    selector: str
+    # "best" = keep the source codec, only strip video / fix the container.
+    codec: str
+    quality: str | None = None
+
+
+def plan_format(audio_format: AudioFormat, *, transcode: bool = False) -> FormatPlan:
+    """Preference order: native m4a/AAC, then MP3, then anything else.
+
+    Without `transcode`, m4a is a preference and never forces a re-encode: an
+    Opus-only source stays Opus. With `transcode`, the result is always m4a
+    (AAC sources are still copied, not re-encoded).
+    """
+    match audio_format:
+        case AudioFormat.M4A:
+            return FormatPlan(
+                selector=(
+                    "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=aac]"
+                    "/bestaudio[ext=mp3]/bestaudio[acodec=mp3]"
+                    "/best[acodec^=mp4a]/best[acodec=aac]/bestaudio/best"
+                ),
+                codec="m4a" if transcode else "best",
+            )
+        case AudioFormat.MP3:
+            return FormatPlan(
+                selector="bestaudio[ext=mp3]/bestaudio[acodec=mp3]/bestaudio/best",
+                codec="mp3",
+                quality="192",
+            )
+        case AudioFormat.OPUS:
+            return FormatPlan(
+                selector="bestaudio[acodec=opus]/bestaudio/best",
+                codec="opus",
+                quality="160",
+            )
+        case AudioFormat.BEST:
+            return FormatPlan(selector="bestaudio/best", codec="best")
+    raise ValueError(audio_format)
+
+
+@dataclass
+class Probe:
+    """Result of resolving a URL without downloading anything."""
+
+    info: dict[str, Any]
+    # None for a single item; otherwise the (possibly capped) playlist entries.
+    entries: list[dict[str, Any]] | None = None
+    # Size of the full playlist when the site reports it (may exceed len(entries)).
+    reported_count: int | None = None
+
+
+class _YdlLogger:
+    def debug(self, msg: str) -> None:
+        log.debug(msg)
+
+    def info(self, msg: str) -> None:
+        log.debug(msg)
+
+    def warning(self, msg: str) -> None:
+        log.warning(_ANSI.sub("", msg))
+
+    def error(self, msg: str) -> None:
+        log.debug("yt-dlp error: %s", msg)
+
+
+def clean_error(exc: BaseException) -> str:
+    msg = _ANSI.sub("", str(exc)).strip()
+    return msg.removeprefix("ERROR:").strip() or exc.__class__.__name__
+
+
+def require_ffmpeg() -> None:
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if shutil.which(tool) is None]
+    if missing:
+        raise SpdError(
+            f"{' and '.join(missing)} not found on PATH. Install ffmpeg "
+            "(Windows: `winget install yt-dlp.FFmpeg`, Debian/Ubuntu: `apt install ffmpeg`)."
+        )
+
+
+class YtDlpDownloader:
+    def __init__(self, *, cookies_file: Path | None = None, proxy: str | None = None) -> None:
+        self.cookies_file = cookies_file
+        self.proxy = proxy
+
+    def base_options(self) -> dict[str, Any]:
+        opts: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "logger": _YdlLogger(),
+            "retries": 5,
+            "fragment_retries": 5,
+            "ignoreerrors": False,
+        }
+        if self.cookies_file:
+            opts["cookiefile"] = str(self.cookies_file)
+        if self.proxy:
+            opts["proxy"] = self.proxy
+        return opts
+
+    def download_options(
+        self,
+        plan: FormatPlan,
+        workdir: Path,
+        *,
+        noplaylist: bool,
+        on_bytes: ByteHook | None = None,
+        on_postprocess: PostprocessHook | None = None,
+    ) -> dict[str, Any]:
+        extract_audio: dict[str, Any] = {"key": "FFmpegExtractAudio", "preferredcodec": plan.codec}
+        if plan.quality:
+            extract_audio["preferredquality"] = plan.quality
+
+        def progress_hook(d: dict[str, Any]) -> None:
+            if on_bytes and d.get("status") == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                on_bytes(int(d.get("downloaded_bytes") or 0), int(total) if total else None)
+
+        def postprocessor_hook(d: dict[str, Any]) -> None:
+            if on_postprocess and d.get("status") == "started":
+                on_postprocess()
+
+        return {
+            **self.base_options(),
+            "format": plan.selector,
+            "noplaylist": noplaylist,
+            "paths": {"home": str(workdir)},
+            "outtmpl": {"default": "%(id)s.%(ext)s"},
+            "windowsfilenames": True,
+            "overwrites": True,
+            "postprocessors": [extract_audio],
+            "progress_hooks": [progress_hook],
+            "postprocessor_hooks": [postprocessor_hook],
+        }
+
+    def probe(self, url: str, *, noplaylist: bool, max_items: int | None = None) -> Probe:
+        """Resolve a URL to a single item or a list of playlist entries."""
+        opts = {**self.base_options(), "noplaylist": noplaylist}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False, process=False)
+                hops = 0
+                # Short links (vm.tiktok.com, on.soundcloud.com, ...) resolve via url results.
+                while info and info.get("_type") == "url" and hops < _MAX_URL_HOPS:
+                    info = ydl.extract_info(
+                        info["url"], download=False, process=False, ie_key=info.get("ie_key")
+                    )
+                    hops += 1
+                if not info:
+                    raise SpdError("Nothing found at this link.")
+                if info.get("_type") in ("playlist", "multi_video"):
+                    raw = (e for e in (info.get("entries") or ()) if e)
+                    entries = list(islice(raw, max_items))
+                    count = info.get("playlist_count")
+                    return Probe(info=info, entries=entries, reported_count=count)
+                return Probe(info=info)
+        except DownloadError as exc:
+            raise SpdError(clean_error(exc)) from exc
+
+    def fetch(
+        self,
+        item: dict[str, Any],
+        plan: FormatPlan,
+        workdir: Path,
+        *,
+        noplaylist: bool = True,
+        on_bytes: ByteHook | None = None,
+        on_postprocess: PostprocessHook | None = None,
+    ) -> list[tuple[dict[str, Any], Path]]:
+        """Download one probed item into `workdir`.
+
+        Returns (info, audio file) pairs: normally one, more only when the item
+        itself turns out to be a nested playlist.
+        """
+        opts = self.download_options(
+            plan, workdir, noplaylist=noplaylist, on_bytes=on_bytes, on_postprocess=on_postprocess
+        )
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.process_ie_result(dict(item), download=True)
+        except DownloadError as exc:
+            message = clean_error(exc)
+            if "HTTP Error 403" in message:
+                # Seen on individual YouTube videos; plain yt-dlp fails the same way.
+                message += (
+                    " (the site refused this stream; try `uv lock --upgrade-package yt-dlp`"
+                    " or set YTDLP_COOKIES_FILE)"
+                )
+            raise SpdError(message) from exc
+        if not info:
+            raise SpdError("yt-dlp returned no result for this item.")
+
+        infos = (
+            [e for e in (info.get("entries") or ()) if e]
+            if info.get("_type") in ("playlist", "multi_video")
+            else [info]
+        )
+        out: list[tuple[dict[str, Any], Path]] = []
+        for one in infos:
+            downloads = one.get("requested_downloads") or []
+            path = Path(downloads[0]["filepath"]) if downloads else None
+            if path is None or not path.exists():
+                raise SpdError("Download finished but the audio file is missing.")
+            out.append((one, path))
+        if not out:
+            raise SpdError("Nothing was downloaded for this item.")
+        return out
+
+    def fetch_bytes(self, url: str, *, max_bytes: int = 20 * 1024 * 1024) -> bytes:
+        """Fetch a small resource (cover art) through yt-dlp's network stack (proxy, cookies)."""
+        with yt_dlp.YoutubeDL(self.base_options()) as ydl:
+            with ydl.urlopen(url) as resp:
+                return resp.read(max_bytes)
