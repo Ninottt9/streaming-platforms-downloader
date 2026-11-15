@@ -189,7 +189,10 @@ class Enricher:
         album_ref = row.get("album") or {}
         album = self._album(album_ref.get("id"))
         genres = [g["name"] for g in (album.get("genres") or {}).get("data") or [] if g.get("name")]
-        artists = [c["name"] for c in row.get("contributors") or [] if c.get("name")]
+        # The catalog sometimes lists a featured artist twice.
+        artists = list(
+            dict.fromkeys(c["name"] for c in row.get("contributors") or [] if c.get("name"))
+        )
         if not artists and (row.get("artist") or {}).get("name"):
             artists = [row["artist"]["name"]]
         date = row.get("release_date") or album.get("release_date") or None

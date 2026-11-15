@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from spd.bot.cache import Cache
+from spd.bot.i18n import DEFAULT, t, tr_error
 from spd.core import service
 from spd.core.models import (
     AudioFormat,
@@ -73,6 +74,7 @@ class Job:
     fmt: AudioFormat
     status_message_id: int
     start: int = 1
+    lang: str = DEFAULT
 
 
 @dataclass
@@ -87,70 +89,70 @@ def short(text: str | None, width: int = 60) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
-def window_text(report: DownloadReport) -> str:
+def window_text(report: DownloadReport, lang: str = DEFAULT) -> str:
     last = report.start + report.count - 1
     span = f"{report.start}–{last}" if report.count > 1 else f"{report.start}"
-    return f"tracks {span} of {report.total}" if report.total else f"tracks {span}"
+    if report.total:
+        return t(lang, "tracks_window_of", span=span, total=report.total)
+    return t(lang, "tracks_window", span=span)
 
 
-def _listing(header: str, lines: list[str]) -> str:
+def _listing(header: str, lines: list[str], lang: str) -> str:
     shown = [f"• {short(line, 90)}" for line in lines[:MAX_LISTED]]
     if len(lines) > MAX_LISTED:
-        shown.append(f"…and {len(lines) - MAX_LISTED} more")
+        shown.append(t(lang, "and_more", n=len(lines) - MAX_LISTED))
     return header + "\n" + "\n".join(shown)
 
 
-def summarize(report: DownloadReport | None, outcome: Outcome, cap: int | None) -> str:
+def summarize(
+    report: DownloadReport | None, outcome: Outcome, cap: int | None, lang: str = DEFAULT
+) -> str:
     """Final message of a job."""
     if report is None or not report.is_collection:
         if outcome.sent:
-            return "✅ Done."
+            return t(lang, "done")
         if outcome.unmatched:
-            return (
-                f"❓ Not found on YouTube Music: {short(outcome.unmatched[0], 80)}\n"
-                "I skip a track rather than send a wrong one."
-            )
-        reason = outcome.failed[0][1] if outcome.failed else "nothing was downloaded"
-        return f"❌ Failed: {reason}"
+            return t(lang, "not_found_one", title=short(outcome.unmatched[0], 80))
+        reason = outcome.failed[0][1] if outcome.failed else t(lang, "nothing_downloaded")
+        return t(lang, "failed_one", reason=reason)
 
-    parts = [
-        f"{'⏹ Stopped' if report.cancelled else '✅ Finished'}: {short(report.collection_title)}"
-    ]
-    counts = f"Sent {outcome.sent}"
+    title = short(report.collection_title)
+    parts = [t(lang, "stopped" if report.cancelled else "finished", title=title)]
+    counts = t(lang, "sent", n=outcome.sent)
     if report.count:
-        counts += f" ({window_text(report)})"
+        counts += f" ({window_text(report, lang)})"
     parts.append(counts)
     if outcome.unmatched:
-        header = f"❓ Not found on YouTube Music ({len(outcome.unmatched)}):"
-        parts.append(_listing(header, outcome.unmatched))
+        header = t(lang, "not_found_many", n=len(outcome.unmatched))
+        parts.append(_listing(header, outcome.unmatched, lang))
     if outcome.failed:
         lines = [f"{title}: {reason}" for title, reason in outcome.failed]
-        parts.append(_listing(f"❌ Failed ({len(outcome.failed)}):", lines))
-    parts.extend(f"ℹ️ {note}" for note in report.notes)
+        parts.append(_listing(t(lang, "failed_many", n=len(outcome.failed)), lines, lang))
+    parts.extend(f"ℹ️ {tr_error(lang, note)}" for note in report.notes)
 
     if report.cancelled:
-        parts.append(f"Stopped before track {report.next_start}.")
+        parts.append(t(lang, "stopped_before", n=report.next_start))
     elif report.has_more:
         left = report.total - report.next_start + 1 if report.total else None
-        limit = f" I send at most {cap} per run." if cap else ""
-        parts.append(
-            f"⚠️ This playlist was cut off at the limit.{limit}\n"
-            + (f"{left} more tracks remain." if left else "More tracks remain.")
-        )
+        limit = t(lang, "cap_per_run", cap=cap) if cap else ""
+        remain = t(lang, "more_remain_n", n=left) if left else t(lang, "more_remain")
+        parts.append(f"{t(lang, 'cut_off')}{limit}\n{remain}")
     elif report.has_more is None:
-        limit = f" of {cap} per run" if cap else ""
-        parts.append(f"⚠️ Stopped at the limit{limit}. There may be more tracks.")
+        if cap:
+            parts.append(t(lang, "limit_maybe_more_cap", cap=cap))
+        else:
+            parts.append(t(lang, "limit_maybe_more"))
     return "\n\n".join(parts)
 
 
-def continue_label(report: DownloadReport, cap: int | None) -> str:
+def continue_label(report: DownloadReport, cap: int | None, lang: str = DEFAULT) -> str:
     first = report.next_start
     if not cap:
-        return f"▶️ Continue from {first}"
+        return t(lang, "continue_from", first=first)
     last = first + cap - 1
     if report.total:
         last = min(last, report.total)
-    return f"▶️ Continue: {first}–{last}"
+    return t(lang, "continue_range", first=first, last=last)
 
 
 class JobRunner:
@@ -203,7 +205,8 @@ class JobRunner:
                 loop.call_soon_threadsafe(events.put_nowait, None)
 
         state = _Run(job=job, outcome=Outcome())
-        await self._status(state, "🔎 Looking up the link…", force=True)
+        lang = job.lang
+        await self._status(state, t(lang, "looking_up"), force=True)
         task = asyncio.create_task(asyncio.to_thread(work))
         report: DownloadReport | None = None
         try:
@@ -215,18 +218,19 @@ class JobRunner:
             try:
                 report = await task
             except SpdError as exc:
-                await self._finish(state, f"❌ {exc}")
+                await self._finish(state, f"❌ {tr_error(lang, str(exc))}")
                 return None
             except Exception as exc:
                 log.exception("Download crashed for %s", job.url)
-                await self._finish(state, f"❌ Unexpected error: {exc.__class__.__name__}: {exc}")
+                error = f"{exc.__class__.__name__}: {exc}"
+                await self._finish(state, t(lang, "unexpected", error=error))
                 return None
 
             buttons = None
             if report.is_collection and report.has_more is not False:
                 token = self.cache.add_pending(job.user_id, job.url, report.next_start, fmt)
-                buttons = [(continue_label(report, self.max_items), f"go:{token}")]
-            summary = summarize(report, state.outcome, self.max_items)
+                buttons = [(continue_label(report, self.max_items, lang), f"go:{token}")]
+            summary = summarize(report, state.outcome, self.max_items, lang)
             if report.is_collection:
                 # The status message sits above all the tracks just sent. Put the
                 # summary and the Continue button below them, where the user is.
@@ -247,7 +251,8 @@ class JobRunner:
         if event.stage is Stage.RESOLVED:
             report = event.report
             if report and report.is_collection:
-                state.header = f"📃 {short(report.collection_title)} ({window_text(report)})"
+                window = window_text(report, state.job.lang)
+                state.header = f"📃 {short(report.collection_title)} ({window})"
         elif event.stage is Stage.STARTED:
             state.current = short(event.title, 70)
             state.position = f"{event.index}/{event.total} " if state.header else ""
@@ -261,11 +266,13 @@ class JobRunner:
 
     async def _deliver(self, state: _Run, result: DownloadResult) -> None:
         job, outcome, fmt = state.job, state.outcome, state.job.fmt.value
+        lang = job.lang
         if result.unmatched:
             outcome.unmatched.append(result.title)
             return
         if not result.ok:
-            outcome.failed.append((result.title, result.error or "unknown error"))
+            reason = tr_error(lang, result.error or "") or t(lang, "unknown_error")
+            outcome.failed.append((result.title, reason))
             return
 
         if result.skipped:
@@ -275,18 +282,16 @@ class JobRunner:
                 return
             # The cached file is gone on Telegram's side: forget it so a retry downloads.
             self.cache.forget_file(result.key, fmt)
-            outcome.failed.append((result.title, "cached copy expired, send the link again"))
+            outcome.failed.append((result.title, t(lang, "cache_expired")))
             return
 
         path = result.path
         try:
             if path is None or not path.exists():
-                raise SpdError("the downloaded file went missing")
+                raise SpdError(t(lang, "file_missing"))
             size = path.stat().st_size
             if size > MAX_UPLOAD_BYTES:
-                raise SpdError(
-                    f"file is {size / 1024 / 1024:.0f} MB; Telegram bots can send at most 50 MB"
-                )
+                raise SpdError(t(lang, "too_big", mb=f"{size / 1024 / 1024:.0f}"))
             track = result.track
             await self._status(state, f"📤 {state.position}{short(result.title, 70)}")
             file_id = await self.gateway.send_audio(

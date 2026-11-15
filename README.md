@@ -68,6 +68,11 @@ Using it:
 
 - Send a link. The audio comes back as a file that plays in Telegram's music
   player, with title, performer, duration and cover.
+- The bot speaks English and Russian. It follows each person's Telegram app
+  language (Russian for `ru`, English for everything else); `/language` lets
+  them pick one or go back to automatic. Common error messages are translated
+  too; rare technical ones from yt-dlp stay in English. Texts live in
+  `src/spd/bot/i18n.py`.
 - `/format` switches between m4a (default) and mp3. Sources without AAC audio
   are converted, because Telegram's player supports only those two.
 - A playlist or album link first shows how many tracks it has and asks for

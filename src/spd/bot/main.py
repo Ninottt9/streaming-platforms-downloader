@@ -68,10 +68,21 @@ async def main(settings: Settings) -> None:
         await bot.set_my_commands(
             [
                 BotCommand(command="format", description="Choose m4a or mp3"),
+                BotCommand(command="language", description="English or Russian"),
                 BotCommand(command="cancel", description="Stop the current download"),
                 BotCommand(command="help", description="How to use the bot"),
                 BotCommand(command="users", description="Owner: manage who has access"),
             ]
+        )
+        await bot.set_my_commands(
+            [
+                BotCommand(command="format", description="Выбрать m4a или mp3"),
+                BotCommand(command="language", description="Русский или английский"),
+                BotCommand(command="cancel", description="Остановить загрузку"),
+                BotCommand(command="help", description="Как пользоваться ботом"),
+                BotCommand(command="users", description="Владелец: управление доступом"),
+            ],
+            language_code="ru",
         )
         me = await bot.get_me()
         log.info(

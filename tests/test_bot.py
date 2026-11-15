@@ -838,3 +838,132 @@ def test_playlist_summary_arrives_below_the_tracks(cache, tmp_path):
     single, gateway = make_runner(cache, tmp_path, scripted_download(["S"], collection=None))
     run(single, job())
     assert gateway.last[0] == "edit" and gateway.texts == []  # one message is enough
+
+
+# --- languages ----------------------------------------------------------------------
+
+
+def test_every_text_exists_in_both_languages_with_the_same_placeholders():
+    import string
+
+    from spd.bot import i18n
+
+    for key, variants in i18n._TEXTS.items():
+        assert set(variants) == {"en", "ru"}, key
+        fields = [
+            {name for _, name, _, _ in string.Formatter().parse(text) if name}
+            for text in variants.values()
+        ]
+        assert fields[0] == fields[1], key
+        assert variants["en"].strip() and variants["ru"].strip(), key
+
+
+def test_language_detection_and_russian_plurals():
+    from spd.bot.i18n import pick_lang, tracks
+
+    assert [pick_lang(c) for c in ("ru", "ru-RU", "RU", "en", "uk", "de", None, "")] == [
+        "ru", "ru", "ru", "en", "en", "en", "en", "en",
+    ]  # fmt: skip
+    assert [tracks("ru", n) for n in (1, 2, 5, 11, 21, 22, 25, 100, 101, 112)] == [
+        "1 трек", "2 трека", "5 треков", "11 треков", "21 трек", "22 трека", "25 треков",
+        "100 треков", "101 трек", "112 треков",
+    ]  # fmt: skip
+    assert tracks("en", 1) == "1 track" and tracks("en", 2) == "2 tracks"
+
+
+def test_core_errors_are_translated_and_unknown_ones_pass_through():
+    from spd.bot.i18n import tr_error
+
+    assert tr_error("en", "This video is unavailable") == "This video is unavailable"
+    assert tr_error("ru", "[youtube] abc: This video is unavailable") == "Видео недоступно."
+    assert tr_error(
+        "ru", "Spotify playlist not found. It may be private or the link is wrong."
+    ) == ("Плейлист не найден в Spotify. Возможно, он закрытый или ссылка неверная.")
+    assert "нет трека с номером 50" in tr_error("ru", "This playlist has no item number 50.")
+    assert "cookies" in tr_error("ru", clean_error_for_test())
+    assert tr_error("ru", "Some brand new failure") == "Some brand new failure"
+    assert tr_error("ru", "") == ""
+
+
+def clean_error_for_test():
+    from spd.core.downloader import clean_error
+
+    return clean_error(Exception("ERROR: [youtube] a: Sign in to confirm you’re not a bot."))
+
+
+def test_app_remembers_detected_language_and_respects_an_explicit_choice(cache, tmp_path):
+    app, _ = make_app(cache, tmp_path, scripted_download([]))
+    assert app.lang_for(USER) == "en"  # never seen: default
+    assert app.lang_for(USER, "ru") == "ru"
+    assert app.lang_for(USER) == "ru"  # remembered for messages we send on our own
+    assert app.lang_for(USER, "en") == "en"  # they switched their Telegram language
+    cache.set_lang(USER, "ru", chosen=True)  # /language -> Russian
+    assert app.lang_for(USER, "en") == "ru" and app.lang_for(USER) == "ru"
+    cache.set_lang(USER, "en", chosen=False)  # /language -> same as Telegram
+    assert app.lang_for(USER, "ru") == "ru"
+
+
+def test_russian_user_gets_russian_messages_end_to_end(cache, tmp_path):
+    download = scripted_download(["A", "B"], total=5, fail={"B"})
+    runner, gateway = make_runner(cache, tmp_path, download, max_items=2)
+    the_job = job(url="https://www.youtube.com/playlist?list=PL1")
+    the_job.lang = "ru"
+    run(runner, the_job)
+
+    assert gateway.edits[0][1] == "🔎 Проверяю ссылку…"
+    how, text, buttons = gateway.last
+    assert how == "new" and "✅ Готово: Mix" in text and "Отправлено: 1 (треки 1–2 из 5)" in text
+    assert "❌ Не получилось (1):" in text and "Плейлист обрезан по лимиту" in text
+    assert "не больше 2" in text and "Осталось треков: 3." in text
+    assert buttons[0][0] == "▶️ Продолжить: 3–4"
+    assert gateway.edits[-1][1] == "📃 Mix (треки 1–2 из 5)"
+
+
+def test_russian_confirmation_refusal_and_admin_texts(cache, tmp_path):
+    big = Resolved("u", Platform.YOUTUBE, Kind.PLAYLIST, True, title="Big list", count=250)
+    text = confirm_text(big, 100, "ru")
+    assert "250 треков." in text and "не больше 100 треков" in text and "треки 1–100" in text
+    assert confirm_label(big, 100, "ru") == "⬇️ Скачать 1–100"
+    small = Resolved("u", Platform.SPOTIFY, Kind.ALBUM, True, title="LP", count=21)
+    assert confirm_label(small, 100, "ru") == "⬇️ Скачать 21 трек"
+
+    guard = AllowlistMiddleware(make_access(cache))
+    stranger = SimpleNamespace(id=STRANGER, full_name="Анна", username=None, language_code="ru")
+    assert guard_call(guard, stranger)[1] == [
+        "⛔ Это закрытый бот.\nЯ отправил владельцу запрос на доступ. "
+        "Если он разрешит, вы получите сообщение здесь."
+    ]
+    assert "ещё ждёт" in guard_call(guard, stranger)[1][0]
+
+    async def scenario():
+        app, gateway = make_app(cache, tmp_path, scripted_download([]))
+        access = make_access(cache)
+        app.lang_for(OWNER, "ru")  # the owner uses Telegram in Russian
+        app.lang_for(STRANGER, "en")  # the newcomer in English
+        await notify_admins(app, access, access.person(STRANGER))
+        request = gateway.texts[-1]
+        answer = await decide_access(app, access, "allow", STRANGER, "ru")
+        return request, answer, gateway.texts[-1], users_view(access, "ru")
+
+    request, answer, welcome, (listing, buttons) = asyncio.run(scenario())
+    assert request[1] == "🔔 Анна, ID 666 хочет пользоваться ботом."
+    assert request[2] == [("✅ Разрешить", "acc:allow:666"), ("🚫 Игнорировать", "acc:deny:666")]
+    assert answer == "✅ Анна, ID 666: доступ открыт."
+    assert welcome[0] == STRANGER and welcome[1].startswith("✅ You now have access")
+    assert "✅ Разрешены:\n• Анна, ID 666" in listing
+    assert buttons == [("❌ Убрать: Анна", "acc:remove:666")]
+
+
+def test_single_track_failure_in_russian(cache, tmp_path):
+    def broken(request, **kwargs):
+        raise SpdError("Spotify track not found. It may be private or the link is wrong.")
+
+    runner, gateway = make_runner(cache, tmp_path, broken)
+    the_job = job()
+    the_job.lang = "ru"
+    run(runner, the_job)
+    assert gateway.last[1].startswith("❌ Трек не найден в Spotify.")
+    assert summarize(None, Outcome(sent=1), 9, "ru") == "✅ Готово."
+    assert "Не нашёл на YouTube Music: A - B" in summarize(
+        None, Outcome(unmatched=["A - B"]), 9, "ru"
+    )

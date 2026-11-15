@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS prefs (
     user_id INTEGER PRIMARY KEY,
     format  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS langs (
+    user_id INTEGER PRIMARY KEY,
+    lang    TEXT NOT NULL,
+    chosen  INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS users (
     user_id    INTEGER PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -109,6 +114,21 @@ class Cache:
         with self._lock, self._db:
             self._db.execute(
                 "INSERT OR REPLACE INTO prefs (user_id, format) VALUES (?, ?)", (user_id, fmt)
+            )
+
+    def get_lang(self, user_id: int) -> tuple[str, bool] | None:
+        """(language, whether the user picked it themselves) or None if never seen."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT lang, chosen FROM langs WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        return (row[0], bool(row[1])) if row else None
+
+    def set_lang(self, user_id: int, lang: str, *, chosen: bool) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO langs (user_id, lang, chosen) VALUES (?, ?, ?)",
+                (user_id, lang, int(chosen)),
             )
 
     # --- people (access requests and decisions) -----------------------------------------
