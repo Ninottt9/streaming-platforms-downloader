@@ -110,8 +110,15 @@ def require_ffmpeg() -> None:
 
 
 class YtDlpDownloader:
-    def __init__(self, *, cookies_file: Path | None = None, proxy: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        cookies_file: Path | None = None,
+        cookies_from_browser: str | None = None,
+        proxy: str | None = None,
+    ) -> None:
         self.cookies_file = cookies_file
+        self.cookies_from_browser = cookies_from_browser
         self.proxy = proxy
 
     def base_options(self) -> dict[str, Any]:
@@ -126,6 +133,11 @@ class YtDlpDownloader:
         }
         if self.cookies_file:
             opts["cookiefile"] = str(self.cookies_file)
+        elif self.cookies_from_browser:
+            # Read cookies straight from a local browser profile ("firefox",
+            # "firefox:profile", "chrome", ...). Only works where the browser lives.
+            browser, _, profile = self.cookies_from_browser.partition(":")
+            opts["cookiesfrombrowser"] = (browser.strip().lower(), profile or None, None, None)
         if self.proxy:
             opts["proxy"] = self.proxy
         return opts
@@ -165,8 +177,13 @@ class YtDlpDownloader:
             "postprocessor_hooks": [postprocessor_hook],
         }
 
-    def probe(self, url: str, *, noplaylist: bool, max_items: int | None = None) -> Probe:
-        """Resolve a URL to a single item or a list of playlist entries."""
+    def probe(
+        self, url: str, *, noplaylist: bool, max_items: int | None = None, start: int = 1
+    ) -> Probe:
+        """Resolve a URL to a single item or a list of playlist entries.
+
+        `start` (1-based) and `max_items` select a window of a playlist.
+        """
         opts = {**self.base_options(), "noplaylist": noplaylist}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -182,7 +199,8 @@ class YtDlpDownloader:
                     raise SpdError("Nothing found at this link.")
                 if info.get("_type") in ("playlist", "multi_video"):
                     raw = (e for e in (info.get("entries") or ()) if e)
-                    entries = list(islice(raw, max_items))
+                    skip = max(start, 1) - 1
+                    entries = list(islice(raw, skip, skip + max_items if max_items else None))
                     count = info.get("playlist_count")
                     return Probe(info=info, entries=entries, reported_count=count)
                 return Probe(info=info)

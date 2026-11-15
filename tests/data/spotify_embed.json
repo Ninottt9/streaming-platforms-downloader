@@ -1,0 +1,214 @@
+{
+ "track": {
+  "type": "track",
+  "name": "Never Gonna Give You Up",
+  "uri": "spotify:track:4cOdK2wGLETKBW3PvgPWqT",
+  "id": "4cOdK2wGLETKBW3PvgPWqT",
+  "title": "Never Gonna Give You Up",
+  "artists": [
+   {
+    "name": "Rick Astley",
+    "uri": "spotify:artist:0gxyHStUsqpMadRV0Di1Qt"
+   }
+  ],
+  "releaseDate": {
+   "isoString": "1987-11-12T00:00:00Z"
+  },
+  "duration": 213573,
+  "visualIdentity": {
+   "image": [
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02baf89eb11ec7c657805d2da0",
+     "maxHeight": 300,
+     "maxWidth": 300
+    },
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d00004851baf89eb11ec7c657805d2da0",
+     "maxHeight": 64,
+     "maxWidth": 64
+    },
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273baf89eb11ec7c657805d2da0",
+     "maxHeight": 640,
+     "maxWidth": 640
+    }
+   ]
+  }
+ },
+ "album": {
+  "type": "album",
+  "name": "The Dark Side of the Moon",
+  "uri": "spotify:album:4LH4d3cOWNNsVw41Gqt2kv",
+  "id": "4LH4d3cOWNNsVw41Gqt2kv",
+  "title": "The Dark Side of the Moon",
+  "subtitle": "Pink Floyd",
+  "releaseDate": null,
+  "duration": 0,
+  "trackList": [
+   {
+    "uri": "spotify:track:574y1r7o2tRA009FW0LE7v",
+    "title": "Speak to Me",
+    "subtitle": "Pink Floyd",
+    "duration": 64333,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:2ctvdKmETyOzPb2GiJJT53",
+    "title": "Breathe (In the Air)",
+    "subtitle": "Pink Floyd",
+    "duration": 169560,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:73OIUNKRi2y24Cu9cOLrzM",
+    "title": "On the Run",
+    "subtitle": "Pink Floyd",
+    "duration": 216106,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:3TO7bbrUKrOSPGRTB5MeCz",
+    "title": "Time",
+    "subtitle": "Pink Floyd",
+    "duration": 422853,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:2TjdnqlpwOjhijHCwHCP2d",
+    "title": "The Great Gig in the Sky",
+    "subtitle": "Pink Floyd",
+    "duration": 284413,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:0vFOzaXqZHahrZp6enQwQb",
+    "title": "Money",
+    "subtitle": "Pink Floyd",
+    "duration": 380080,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:1TKTiKp3zbNgrBH2IwSwIx",
+    "title": "Us and Them",
+    "subtitle": "Pink Floyd",
+    "duration": 472626,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:6FBPOJLxUZEair6x4kLDhf",
+    "title": "Any Colour You Like",
+    "subtitle": "Pink Floyd",
+    "duration": 205773,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:05uGBKRCuePsf43Hfm0JwX",
+    "title": "Brain Damage",
+    "subtitle": "Pink Floyd",
+    "duration": 230493,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:1tDWVeCR9oWGX8d5J9rswk",
+    "title": "Eclipse",
+    "subtitle": "Pink Floyd",
+    "duration": 126720,
+    "entityType": "track"
+   }
+  ],
+  "visualIdentity": {
+   "image": [
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02db216ca805faf5fe35df4ee6",
+     "maxHeight": 300,
+     "maxWidth": 300
+    },
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d00004851db216ca805faf5fe35df4ee6",
+     "maxHeight": 64,
+     "maxWidth": 64
+    },
+    {
+     "url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273db216ca805faf5fe35df4ee6",
+     "maxHeight": 640,
+     "maxWidth": 640
+    }
+   ]
+  }
+ },
+ "playlist": {
+  "type": "playlist",
+  "name": "Rock Classics",
+  "uri": "spotify:playlist:37i9dQZF1DWXRqgorJj26U",
+  "id": "37i9dQZF1DWXRqgorJj26U",
+  "title": "Rock Classics",
+  "subtitle": "Spotify",
+  "coverArt": {
+   "sources": [
+    {
+     "height": null,
+     "width": null,
+     "url": "https://i.scdn.co/image/ab67706f00000002694bf33281695f3b7542a09a"
+    }
+   ]
+  },
+  "releaseDate": null,
+  "duration": 0,
+  "trackList": [
+   {
+    "uri": "spotify:track:0ofHAoxe9vBkTCp2UQIavz",
+    "title": "Dreams - 2004 Remaster",
+    "subtitle": "Fleetwood Mac",
+    "duration": 257800,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:0RO9W1xJoUEpq5MEelddFb",
+    "title": "Stairway to Heaven - Remaster",
+    "subtitle": "Led Zeppelin",
+    "duration": 482830,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:57JVGBtBLCfHw2muk5416J",
+    "title": "Another One Bites The Dust - Remastered 2011",
+    "subtitle": "Queen",
+    "duration": 214653,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:4KcH1ZRV2W1q7Flq0QqC76",
+    "title": "Blitzkrieg Bop - 2016 Remaster",
+    "subtitle": "Ramones",
+    "duration": 134466,
+    "entityType": "track"
+   },
+   {
+    "uri": "spotify:track:4P5KoWXOxwuobLmHXLMobV",
+    "title": "Come As You Are",
+    "subtitle": "Nirvana",
+    "duration": 218920,
+    "entityType": "track"
+   }
+  ],
+  "visualIdentity": {
+   "image": [
+    {
+     "url": "https://image-cdn-fa.spotifycdn.com/image/ab67706f00000001694bf33281695f3b7542a09a",
+     "maxHeight": 64,
+     "maxWidth": 64
+    },
+    {
+     "url": "https://image-cdn-fa.spotifycdn.com/image/ab67706f00000002694bf33281695f3b7542a09a",
+     "maxHeight": 300,
+     "maxWidth": 300
+    },
+    {
+     "url": "https://image-cdn-fa.spotifycdn.com/image/ab67706f00000003694bf33281695f3b7542a09a",
+     "maxHeight": 640,
+     "maxWidth": 640
+    }
+   ]
+  }
+ }
+}

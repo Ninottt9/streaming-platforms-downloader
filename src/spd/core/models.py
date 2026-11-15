@@ -54,6 +54,14 @@ class Track:
     duration: float | None = None
     url: str | None = None
     cover_url: str | None = None
+    # Individual artist names (artist is the display string, e.g. "A, B").
+    artists: list[str] = field(default_factory=list)
+    album_artist: str | None = None
+    track_number: int | None = None
+    track_total: int | None = None
+    disc_number: int | None = None
+    date: str | None = None  # ISO release date when known, e.g. 1987-11-12
+    isrc: str | None = None
 
 
 @dataclass
@@ -69,6 +77,8 @@ class DownloadRequest:
     transcode: bool = False
     # Cap for playlists/albums; None = no limit.
     max_items: int | None = None
+    # 1-based position in the playlist to start from (to continue after a cap).
+    start: int = 1
 
 
 @dataclass
@@ -81,6 +91,52 @@ class DownloadResult:
     track: Track | None = None
     path: Path | None = None
     error: str | None = None
+    # True when the track was skipped because no confident match was found
+    # (Spotify -> YouTube Music), as opposed to a download failure.
+    unmatched: bool = False
+
+
+@dataclass
+class DownloadReport:
+    """Everything a frontend needs to show what happened and what is left."""
+
+    results: list[DownloadResult] = field(default_factory=list)
+    collection_title: str | None = None  # None for a single track
+    start: int = 1  # position of the first item handled in this run
+    count: int = 0  # number of items handled in this run
+    # Size of the whole playlist as far as the site told us; None = unknown.
+    total: int | None = None
+    # True: more items remain after this run. None: cannot tell (the cap was hit
+    # and the site did not report a size). False: this was the end.
+    has_more: bool | None = False
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def next_start(self) -> int:
+        return self.start + self.count
+
+    @property
+    def ok(self) -> list[DownloadResult]:
+        return [r for r in self.results if r.ok]
+
+    @property
+    def failed(self) -> list[DownloadResult]:
+        return [r for r in self.results if not r.ok and not r.unmatched]
+
+    @property
+    def unmatched(self) -> list[DownloadResult]:
+        return [r for r in self.results if r.unmatched]
+
+
+@dataclass(frozen=True)
+class CoreConfig:
+    """Settings the core needs; frontends fill it from their own configuration."""
+
+    cookies_file: Path | None = None
+    cookies_from_browser: str | None = None  # e.g. "firefox"
+    proxy: str | None = None
+    spotify_client_id: str | None = None
+    spotify_client_secret: str | None = None
 
 
 class Stage(StrEnum):
@@ -101,6 +157,7 @@ class ProgressEvent:
     downloaded_bytes: int | None = None
     total_bytes: int | None = None
     result: DownloadResult | None = None
+    report: DownloadReport | None = None  # set on RESOLVED (results still empty)
 
 
 ProgressCallback = Callable[[ProgressEvent], None]

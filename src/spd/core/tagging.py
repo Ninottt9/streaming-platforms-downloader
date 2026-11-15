@@ -1,4 +1,4 @@
-"""Embed title / artist / album / cover with mutagen, and prepare cover art."""
+"""Embed track metadata and cover art with mutagen."""
 
 from __future__ import annotations
 
@@ -8,8 +8,21 @@ import logging
 from pathlib import Path
 
 from mutagen.flac import Picture
-from mutagen.id3 import APIC, ID3, TALB, TDRC, TIT2, TPE1, ID3NoHeaderError
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.id3 import (
+    APIC,
+    COMM,
+    ID3,
+    TALB,
+    TDRC,
+    TIT2,
+    TPE1,
+    TPE2,
+    TPOS,
+    TRCK,
+    TSRC,
+    ID3NoHeaderError,
+)
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from PIL import Image
@@ -37,7 +50,11 @@ def prepare_cover(data: bytes, *, max_size: int = MAX_COVER_SIZE) -> bytes:
 
 
 def tag_file(path: Path, track: Track, cover_jpeg: bytes | None = None) -> bool:
-    """Write tags into `path`. Returns False when the container is not supported."""
+    """Write tags into `path`. Returns False when the container is not supported.
+
+    Written when known: title, artist, album, album artist, date, track and disc
+    number, ISRC, source link (as comment) and cover.
+    """
     ext = path.suffix.lower()
     if ext in (".m4a", ".mp4", ".m4b"):
         _tag_mp4(path, track, cover_jpeg)
@@ -53,6 +70,10 @@ def tag_file(path: Path, track: Track, cover_jpeg: bytes | None = None) -> bool:
     return True
 
 
+def _date(track: Track) -> str | None:
+    return track.date or track.year
+
+
 def _tag_mp4(path: Path, track: Track, cover: bytes | None) -> None:
     audio = MP4(path)
     if audio.tags is None:
@@ -61,8 +82,18 @@ def _tag_mp4(path: Path, track: Track, cover: bytes | None) -> None:
     audio["\xa9ART"] = [track.artist]
     if track.album:
         audio["\xa9alb"] = [track.album]
-    if track.year:
-        audio["\xa9day"] = [track.year]
+    if track.album_artist:
+        audio["aART"] = [track.album_artist]
+    if _date(track):
+        audio["\xa9day"] = [_date(track)]
+    if track.track_number:
+        audio["trkn"] = [(track.track_number, track.track_total or 0)]
+    if track.disc_number:
+        audio["disk"] = [(track.disc_number, 0)]
+    if track.isrc:
+        audio["----:com.apple.iTunes:ISRC"] = [MP4FreeForm(track.isrc.encode("utf-8"))]
+    if track.url:
+        audio["\xa9cmt"] = [track.url]
     if cover:
         audio["covr"] = [MP4Cover(cover, imageformat=MP4Cover.FORMAT_JPEG)]
     audio.save()
@@ -77,8 +108,21 @@ def _tag_mp3(path: Path, track: Track, cover: bytes | None) -> None:
     tags.setall("TPE1", [TPE1(encoding=3, text=track.artist)])
     if track.album:
         tags.setall("TALB", [TALB(encoding=3, text=track.album)])
-    if track.year:
-        tags.setall("TDRC", [TDRC(encoding=3, text=track.year)])
+    if track.album_artist:
+        tags.setall("TPE2", [TPE2(encoding=3, text=track.album_artist)])
+    if _date(track):
+        tags.setall("TDRC", [TDRC(encoding=3, text=_date(track))])
+    if track.track_number:
+        number = str(track.track_number)
+        if track.track_total:
+            number += f"/{track.track_total}"
+        tags.setall("TRCK", [TRCK(encoding=3, text=number)])
+    if track.disc_number:
+        tags.setall("TPOS", [TPOS(encoding=3, text=str(track.disc_number))])
+    if track.isrc:
+        tags.setall("TSRC", [TSRC(encoding=3, text=track.isrc)])
+    if track.url:
+        tags.setall("COMM", [COMM(encoding=3, lang="eng", desc="", text=track.url)])
     if cover:
         tags.setall("APIC", [APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=cover)])
     # ID3v2.3 is the most widely understood version (Windows Explorer, car stereos).
@@ -87,11 +131,23 @@ def _tag_mp3(path: Path, track: Track, cover: bytes | None) -> None:
 
 def _tag_ogg(audio: OggOpus | OggVorbis, track: Track, cover: bytes | None) -> None:
     audio["title"] = [track.title]
-    audio["artist"] = [track.artist]
+    audio["artist"] = track.artists or [track.artist]
     if track.album:
         audio["album"] = [track.album]
-    if track.year:
-        audio["date"] = [track.year]
+    if track.album_artist:
+        audio["albumartist"] = [track.album_artist]
+    if _date(track):
+        audio["date"] = [_date(track)]
+    if track.track_number:
+        audio["tracknumber"] = [str(track.track_number)]
+    if track.track_total:
+        audio["tracktotal"] = [str(track.track_total)]
+    if track.disc_number:
+        audio["discnumber"] = [str(track.disc_number)]
+    if track.isrc:
+        audio["isrc"] = [track.isrc]
+    if track.url:
+        audio["comment"] = [track.url]
     if cover:
         picture = Picture()
         picture.data = cover

@@ -1,14 +1,15 @@
-"""Single entry point for both frontends: download(request) -> results."""
+"""Single entry point for both frontends: download(request) -> report."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import Any
 
 from spd.core.detect import detect, normalize_url
 from spd.core.downloader import YtDlpDownloader, require_ffmpeg
 from spd.core.models import (
+    CoreConfig,
+    DownloadReport,
     DownloadRequest,
-    DownloadResult,
     Platform,
     ProgressCallback,
     ProgressEvent,
@@ -24,24 +25,44 @@ def _ignore(_: ProgressEvent) -> None:
 def download(
     request: DownloadRequest,
     *,
+    config: CoreConfig | None = None,
     on_progress: ProgressCallback | None = None,
-    cookies_file: Path | None = None,
-    proxy: str | None = None,
     downloader: YtDlpDownloader | None = None,
-) -> list[DownloadResult]:
+    spotify_source: Any = None,
+    matcher: Any = None,
+) -> DownloadReport:
     """Download everything behind `request.url`.
 
-    Returns one result per item; a failed item is a result with ok=False, not an
-    exception. SpdError is raised only when nothing could be started at all
-    (bad link, unsupported platform, missing ffmpeg, unavailable playlist).
+    The report has one result per item; a failed or unmatched item is a result
+    with ok=False, not an exception. SpdError is raised only when nothing could
+    be started at all (bad link, missing ffmpeg, unavailable playlist).
+
+    `downloader`, `spotify_source` and `matcher` exist for tests.
     """
+    config = config or CoreConfig()
+    emit = on_progress or _ignore
+    if request.start < 1:
+        raise SpdError("The start position must be 1 or greater.")
     request.url = normalize_url(request.url)
     detected = detect(request.url)
-    if detected.platform is Platform.SPOTIFY:
-        raise SpdError("Spotify links are not supported yet (planned for Phase 2).")
 
     if downloader is None:
         require_ffmpeg()
-        downloader = YtDlpDownloader(cookies_file=cookies_file, proxy=proxy)
-    provider = YtDlpProvider(downloader)
-    return provider.download(request, detected, on_progress or _ignore)
+        downloader = YtDlpDownloader(
+            cookies_file=config.cookies_file,
+            cookies_from_browser=config.cookies_from_browser,
+            proxy=config.proxy,
+        )
+
+    if detected.platform is Platform.SPOTIFY:
+        # Imported here so the yt-dlp-only path does not load Spotify/YT Music clients.
+        from spd.core.providers import spotify
+
+        provider = spotify.SpotifyProvider(
+            downloader,
+            spotify_source or spotify.build_source(config),
+            matcher or spotify.YTMusicMatcher(proxy=config.proxy),
+        )
+        return provider.download(request, detected, emit)
+
+    return YtDlpProvider(downloader).download(request, detected, emit)

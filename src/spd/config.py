@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from spd.core.models import AudioFormat
+from spd.core.models import AudioFormat, CoreConfig
 
 
 class Settings(BaseSettings):
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = 2
 
     ytdlp_cookies_file: Path | None = None
+    ytdlp_cookies_from_browser: str | None = None
     ytdlp_proxy: str | None = None
 
     spotify_client_id: str | None = None
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "ytdlp_cookies_file",
+        "ytdlp_cookies_from_browser",
         "ytdlp_proxy",
         "spotify_client_id",
         "spotify_client_secret",
@@ -42,6 +44,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @property
+    def core(self) -> CoreConfig:
+        return CoreConfig(
+            cookies_file=self.ytdlp_cookies_file,
+            cookies_from_browser=self.ytdlp_cookies_from_browser,
+            proxy=self.ytdlp_proxy,
+            spotify_client_id=self.spotify_client_id,
+            spotify_client_secret=self.spotify_client_secret,
+        )
 
     @property
     def allowed_user_id_set(self) -> frozenset[int]:

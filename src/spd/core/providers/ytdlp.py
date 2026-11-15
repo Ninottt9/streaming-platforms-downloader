@@ -5,15 +5,18 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from yt_dlp.utils import sanitize_filename
 
 from spd.core import tagging
-from spd.core.downloader import YtDlpDownloader, plan_format
+from spd.core.downloader import FormatPlan, YtDlpDownloader, plan_format
 from spd.core.models import (
     Detected,
+    DownloadReport,
     DownloadRequest,
     DownloadResult,
     Kind,
@@ -31,11 +34,27 @@ _MAX_NAME_LENGTH = 180
 _COVER_ATTEMPTS = 3
 
 
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _iso_date(value: Any) -> str | None:
+    text = str(value or "")
+    if len(text) == 8 and text.isdigit():  # yt-dlp dates are YYYYMMDD
+        return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    return None
+
+
 def track_from_info(info: dict[str, Any], platform: Platform) -> Track:
     """Map a yt-dlp info dict to our Track, preferring real music metadata."""
     title = info.get("track") or info.get("title") or str(info.get("id") or "Unknown")
-    artists = info.get("artists") or ([info["artist"]] if info.get("artist") else [])
-    artist = ", ".join(a for a in artists if a) or next(
+    artists = [a for a in (info.get("artists") or []) if a]
+    if not artists and info.get("artist"):
+        artists = [info["artist"]]
+    artist = ", ".join(artists) or next(
         (info[k] for k in ("creator", "uploader", "channel") if info.get(k)), "Unknown artist"
     )
     artist = artist.removesuffix(" - Topic")  # YouTube auto-generated artist channels
@@ -46,14 +65,14 @@ def track_from_info(info: dict[str, Any], platform: Platform) -> Track:
             title = title[len(prefix) :].strip()
             break
 
+    date = _iso_date(info.get("release_date"))
     year = None
     if info.get("release_year"):
         year = str(info["release_year"])
-    else:
-        for key in ("release_date", "upload_date"):
-            if info.get(key):
-                year = str(info[key])[:4]
-                break
+    elif date:
+        year = date[:4]
+    elif info.get("upload_date"):
+        year = str(info["upload_date"])[:4]
 
     return Track(
         id=str(info.get("id") or ""),
@@ -65,6 +84,11 @@ def track_from_info(info: dict[str, Any], platform: Platform) -> Track:
         duration=info.get("duration"),
         url=info.get("webpage_url") or info.get("original_url") or info.get("url"),
         cover_url=info.get("thumbnail"),
+        artists=artists or [str(artist)],
+        album_artist=info.get("album_artist") or None,
+        track_number=_as_int(info.get("track_number")),
+        disc_number=_as_int(info.get("disc_number")),
+        date=date,
     )
 
 
@@ -109,120 +133,200 @@ def render_filename(template: str, track: Track, index: int) -> Path:
     return Path(*parts)
 
 
+def merge_track(preferred: Track, fallback: Track) -> Track:
+    """Keep every field of `preferred`, filling only its gaps from `fallback`."""
+    gaps = {
+        name: getattr(fallback, name)
+        for name in (
+            "album", "year", "duration", "cover_url", "album_artist",
+            "track_number", "track_total", "disc_number", "date", "isrc",
+        )
+        if getattr(preferred, name) in (None, "") and getattr(fallback, name) not in (None, "")
+    }  # fmt: skip
+    return replace(preferred, **gaps)
+
+
+def download_item(
+    downloader: YtDlpDownloader,
+    item: dict[str, Any],
+    request: DownloadRequest,
+    plan: FormatPlan,
+    platform: Platform,
+    index: int,
+    total: int,
+    emit: ProgressCallback,
+    *,
+    override: Track | None = None,
+    extra_covers: Sequence[str] = (),
+    number_as_album: bool = False,
+) -> list[DownloadResult]:
+    """Download, tag and move one item. Shared by every provider.
+
+    `override` supplies the tags (e.g. Spotify metadata); the yt-dlp info only
+    fills what it leaves empty. `extra_covers` are tried before yt-dlp thumbnails.
+    `number_as_album` uses the playlist position as track number (album links).
+    """
+
+    def on_bytes(done: int, size: int | None) -> None:
+        emit(
+            ProgressEvent(
+                Stage.DOWNLOADING,
+                index=index,
+                total=total,
+                downloaded_bytes=done,
+                total_bytes=size,
+            )
+        )
+
+    def on_postprocess() -> None:
+        emit(ProgressEvent(Stage.PROCESSING, index=index, total=total))
+
+    results: list[DownloadResult] = []
+    with tempfile.TemporaryDirectory(prefix="spd-") as tmp:
+        fetched = downloader.fetch(
+            item, plan, Path(tmp), on_bytes=on_bytes, on_postprocess=on_postprocess
+        )
+        for info, audio_path in fetched:
+            track = track_from_info(info, platform)
+            covers = cover_candidates(info)
+            if override is not None:
+                track = merge_track(override, track)
+                covers = [u for u in (override.cover_url, *extra_covers) if u] + covers
+            if number_as_album and track.track_number is None:
+                track = replace(track, track_number=index, track_total=total)
+            emit(ProgressEvent(Stage.PROCESSING, index=index, total=total, title=track.title))
+            try:
+                tagging.tag_file(audio_path, track, _cover(downloader, covers))
+            except Exception as exc:  # an untagged file beats no file
+                log.warning("Could not tag %s: %s", audio_path.name, exc)
+
+            relative = render_filename(request.filename_template, track, index)
+            dest = request.output_dir / relative.parent / (relative.name + audio_path.suffix)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists():
+                dest.unlink()
+            shutil.move(str(audio_path), dest)
+            results.append(
+                DownloadResult(
+                    index, total, True, track.title, url=track.url, track=track, path=dest
+                )
+            )
+    return results
+
+
+def _cover(downloader: YtDlpDownloader, urls: Sequence[str]) -> bytes | None:
+    for url in list(dict.fromkeys(urls))[:_COVER_ATTEMPTS]:
+        try:
+            return tagging.prepare_cover(downloader.fetch_bytes(url))
+        except Exception as exc:
+            log.debug("Cover %s failed: %s", url, exc)
+    log.warning("No usable cover art found")
+    return None
+
+
+def run_items(
+    items: Sequence[Any],
+    report: DownloadReport,
+    emit: ProgressCallback,
+    *,
+    title_of,
+    url_of,
+    handle,
+) -> DownloadReport:
+    """Run `handle(item, index, total)` for each item; a failure never stops the rest."""
+    total = report.total or (report.start - 1 + len(items))
+    emit(ProgressEvent(Stage.RESOLVED, total=total, report=report,
+                       collection_title=report.collection_title))  # fmt: skip
+    for index, item in enumerate(items, start=report.start):
+        title = title_of(item, index)
+        emit(ProgressEvent(Stage.STARTED, index=index, total=total, title=title))
+        try:
+            item_results = handle(item, index, total)
+        except SpdError as exc:
+            item_results = [
+                DownloadResult(index, total, False, title, url=url_of(item), error=str(exc))
+            ]
+        except Exception as exc:  # one broken item must never stop the rest
+            log.exception("Unexpected failure on item %d", index)
+            item_results = [
+                DownloadResult(
+                    index, total, False, title, url=url_of(item),
+                    error=f"{exc.__class__.__name__}: {exc}",
+                )
+            ]  # fmt: skip
+        for result in item_results:
+            report.results.append(result)
+            emit(
+                ProgressEvent(
+                    Stage.FINISHED, index=index, total=total, title=result.title, result=result
+                )
+            )
+    return report
+
+
+def window_report(
+    *, title: str | None, start: int, count: int, known_total: int | None, capped: bool
+) -> DownloadReport:
+    """Describe which slice of a collection this run covers and whether more is left."""
+    end = start - 1 + count
+    if known_total is not None:
+        has_more: bool | None = end < known_total
+    else:
+        has_more = None if capped else False
+    return DownloadReport(
+        collection_title=title, start=start, count=count, total=known_total, has_more=has_more
+    )
+
+
 class YtDlpProvider:
     def __init__(self, downloader: YtDlpDownloader) -> None:
         self.downloader = downloader
 
     def download(
         self, request: DownloadRequest, detected: Detected, emit: ProgressCallback
-    ) -> list[DownloadResult]:
+    ) -> DownloadReport:
         noplaylist = detected.kind is Kind.TRACK
         plan = plan_format(request.audio_format, transcode=request.transcode)
         probe = self.downloader.probe(
-            request.url, noplaylist=noplaylist, max_items=request.max_items
+            request.url, noplaylist=noplaylist, max_items=request.max_items, start=request.start
         )
 
-        items = probe.entries if probe.entries is not None else [probe.info]
-        if not items:
-            raise SpdError("This playlist is empty or unavailable.")
-        total = len(items)
-        emit(
-            ProgressEvent(
-                Stage.RESOLVED,
-                total=total,
-                collection_title=probe.info.get("title") if probe.entries is not None else None,
+        if probe.entries is None:
+            items = [probe.info]
+            report = DownloadReport(start=1, count=1, total=1)
+        else:
+            items = probe.entries
+            if not items:
+                raise SpdError(
+                    "This playlist is empty or unavailable."
+                    if request.start <= 1
+                    else f"This playlist has no item number {request.start}."
+                )
+            report = window_report(
+                title=probe.info.get("title"),
+                start=request.start,
+                count=len(items),
+                known_total=probe.reported_count,
+                capped=request.max_items is not None and len(items) >= request.max_items,
             )
+
+        return run_items(
+            items,
+            report,
+            emit,
+            title_of=lambda item, i: (
+                item.get("title") or item.get("id") or item.get("url") or f"Item {i}"
+            ),
+            url_of=lambda item: item.get("webpage_url") or item.get("url"),
+            handle=lambda item, index, total: download_item(
+                self.downloader,
+                item,
+                request,
+                plan,
+                detected.platform,
+                index,
+                total,
+                emit,
+                number_as_album=detected.kind is Kind.ALBUM and report.total is not None,
+            ),
         )
-
-        results: list[DownloadResult] = []
-        for index, item in enumerate(items, start=1):
-            title = item.get("title") or item.get("id") or item.get("url") or f"Item {index}"
-            item_url = item.get("webpage_url") or item.get("url")
-            emit(ProgressEvent(Stage.STARTED, index=index, total=total, title=title))
-            try:
-                item_results = self._download_item(
-                    item, request, detected.platform, plan, index, total, emit
-                )
-            except SpdError as exc:
-                item_results = [
-                    DownloadResult(index, total, False, title, url=item_url, error=str(exc))
-                ]
-            except Exception as exc:  # one broken item must never stop the rest
-                log.exception("Unexpected failure on item %d", index)
-                item_results = [
-                    DownloadResult(
-                        index,
-                        total,
-                        False,
-                        title,
-                        url=item_url,
-                        error=f"{exc.__class__.__name__}: {exc}",
-                    )
-                ]
-            for result in item_results:
-                results.append(result)
-                emit(
-                    ProgressEvent(
-                        Stage.FINISHED, index=index, total=total, title=result.title, result=result
-                    )
-                )
-        return results
-
-    def _download_item(
-        self,
-        item: dict[str, Any],
-        request: DownloadRequest,
-        platform: Platform,
-        plan,
-        index: int,
-        total: int,
-        emit: ProgressCallback,
-    ) -> list[DownloadResult]:
-        def on_bytes(done: int, size: int | None) -> None:
-            emit(
-                ProgressEvent(
-                    Stage.DOWNLOADING,
-                    index=index,
-                    total=total,
-                    downloaded_bytes=done,
-                    total_bytes=size,
-                )
-            )
-
-        def on_postprocess() -> None:
-            emit(ProgressEvent(Stage.PROCESSING, index=index, total=total))
-
-        results: list[DownloadResult] = []
-        with tempfile.TemporaryDirectory(prefix="spd-") as tmp:
-            fetched = self.downloader.fetch(
-                item, plan, Path(tmp), on_bytes=on_bytes, on_postprocess=on_postprocess
-            )
-            for info, audio_path in fetched:
-                track = track_from_info(info, platform)
-                emit(ProgressEvent(Stage.PROCESSING, index=index, total=total, title=track.title))
-                try:
-                    tagging.tag_file(audio_path, track, self._cover(info))
-                except Exception as exc:  # an untagged file beats no file
-                    log.warning("Could not tag %s: %s", audio_path.name, exc)
-
-                relative = render_filename(request.filename_template, track, index)
-                dest = request.output_dir / relative.parent / (relative.name + audio_path.suffix)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                if dest.exists():
-                    dest.unlink()
-                shutil.move(str(audio_path), dest)
-                results.append(
-                    DownloadResult(
-                        index, total, True, track.title, url=track.url, track=track, path=dest
-                    )
-                )
-        return results
-
-    def _cover(self, info: dict[str, Any]) -> bytes | None:
-        for url in cover_candidates(info)[:_COVER_ATTEMPTS]:
-            try:
-                return tagging.prepare_cover(self.downloader.fetch_bytes(url))
-            except Exception as exc:
-                log.debug("Cover %s failed: %s", url, exc)
-        log.warning("No usable cover art for %s", info.get("id"))
-        return None

@@ -24,8 +24,8 @@ from spd.core import service
 from spd.core.models import (
     DEFAULT_FILENAME_TEMPLATE,
     AudioFormat,
+    DownloadReport,
     DownloadRequest,
-    DownloadResult,
     ProgressEvent,
     SpdError,
     Stage,
@@ -38,6 +38,13 @@ console = Console()
 def _short(text: str | None, width: int = 60) -> str:
     text = text or ""
     return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _window(report: DownloadReport) -> str:
+    """'items 1-100 of 250' style description of what a run covers."""
+    last = report.start + report.count - 1
+    span = f"items {report.start}-{last}" if report.count > 1 else f"item {report.start}"
+    return f"{span} of {report.total}" if report.total else span
 
 
 @app.command()
@@ -65,8 +72,12 @@ def main(
     ] = DEFAULT_FILENAME_TEMPLATE,
     max_items: Annotated[
         int | None,
-        typer.Option("--max-items", "-n", min=1, help="Only the first N items of a playlist."),
+        typer.Option("--max-items", "-n", min=1, help="At most N items of a playlist."),
     ] = None,
+    start: Annotated[
+        int,
+        typer.Option("--start", "-s", min=1, help="Playlist position to start from."),
+    ] = 1,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show yt-dlp details.")] = False,
 ) -> None:
     logging.basicConfig(
@@ -78,32 +89,30 @@ def main(
     fmt = audio_format or settings.default_format
     out = output_dir or settings.download_dir
 
-    all_results: list[DownloadResult] = []
+    reports: list[tuple[str, DownloadReport]] = []
     fatal = False
     for url in urls:
         try:
-            all_results.extend(_run_one(url, fmt, out, template, max_items))
+            request = DownloadRequest(
+                url=url,
+                audio_format=fmt,
+                output_dir=out,
+                filename_template=template,
+                transcode=False,
+                max_items=max_items,
+                start=start,
+            )
+            reports.append((url, _run_one(request)))
         except SpdError as exc:
             fatal = True
             console.print(f"[red]✗[/red] {_short(url, 80)}\n  {exc}", highlight=False)
 
-    _print_summary(all_results, out)
-    if fatal or any(not r.ok for r in all_results):
+    _print_summary(reports, out)
+    if fatal or any(not r.ok for _, report in reports for r in report.results):
         raise typer.Exit(code=1)
 
 
-def _run_one(
-    url: str, fmt: AudioFormat, out: Path, template: str, max_items: int | None
-) -> list[DownloadResult]:
-    settings = get_settings()
-    request = DownloadRequest(
-        url=url,
-        audio_format=fmt,
-        output_dir=out,
-        filename_template=template,
-        transcode=False,
-        max_items=max_items,
-    )
+def _run_one(request: DownloadRequest) -> DownloadReport:
     progress = Progress(
         SpinnerColumn(),
         TextColumn("{task.description}"),
@@ -114,14 +123,18 @@ def _run_one(
         transient=True,
     )
     task = progress.add_task("Resolving link…", total=None)
+    multi = False
 
     def on_progress(event: ProgressEvent) -> None:
-        prefix = f"[dim]{event.index}/{event.total}[/dim] " if event.total > 1 else ""
+        nonlocal multi
+        prefix = f"[dim]{event.index}/{event.total}[/dim] " if multi else ""
         match event.stage:
             case Stage.RESOLVED:
-                if event.collection_title:
+                report = event.report
+                if report and report.collection_title is not None:
+                    multi = True
                     progress.console.print(
-                        f"[bold]{_short(event.collection_title)}[/bold] ({event.total} items)",
+                        f"[bold]{_short(report.collection_title)}[/bold] ({_window(report)})",
                         highlight=False,
                     )
             case Stage.STARTED:
@@ -137,6 +150,11 @@ def _run_one(
                 if result and result.ok:
                     name = result.path.name if result.path else result.title
                     progress.console.print(f"[green]✓[/green] {prefix}{name}", highlight=False)
+                elif result and result.unmatched:
+                    progress.console.print(
+                        f"[yellow]?[/yellow] {prefix}{_short(result.title)}\n  {result.error}",
+                        highlight=False,
+                    )
                 elif result:
                     progress.console.print(
                         f"[red]✗[/red] {prefix}{_short(result.title)}\n  {result.error}",
@@ -144,34 +162,55 @@ def _run_one(
                     )
 
     with progress:
-        return service.download(
-            request,
-            on_progress=on_progress,
-            cookies_file=settings.ytdlp_cookies_file,
-            proxy=settings.ytdlp_proxy,
-        )
+        return service.download(request, config=get_settings().core, on_progress=on_progress)
 
 
-def _print_summary(results: list[DownloadResult], out: Path) -> None:
-    if len(results) <= 1:
-        if results and results[0].ok:
-            console.print(f"Saved to [bold]{out.resolve()}[/bold]", highlight=False)
+def _print_summary(reports: list[tuple[str, DownloadReport]], out: Path) -> None:
+    results = [r for _, report in reports for r in report.results]
+    if not results:
         return
-    failed = [r for r in results if not r.ok]
-    ok = len(results) - len(failed)
-    console.print(
-        f"\n[bold]{ok} downloaded[/bold], "
-        f"[{'red' if failed else 'dim'}]{len(failed)} failed[/] → {out.resolve()}",
-        highlight=False,
-    )
-    if failed:
-        table = Table(title="Failed items", show_lines=False)
+    ok = sum(r.ok for r in results)
+    failed = [r for _, report in reports for r in report.failed]
+    unmatched = [r for _, report in reports for r in report.unmatched]
+
+    if len(results) == 1 and ok == 1:
+        console.print(f"Saved to [bold]{out.resolve()}[/bold]", highlight=False)
+    elif len(results) > 1:
+        parts = [f"[bold]{ok} downloaded[/bold]"]
+        if unmatched:
+            parts.append(f"[yellow]{len(unmatched)} unmatched[/yellow]")
+        parts.append(f"[{'red' if failed else 'dim'}]{len(failed)} failed[/]")
+        console.print(f"\n{', '.join(parts)} → {out.resolve()}", highlight=False)
+
+    if unmatched:
+        table = Table(title="Not found on YouTube Music (skipped rather than guessed)")
+        table.add_column("#", justify="right")
+        table.add_column("Track")
+        table.add_column("Spotify link")
+        for r in unmatched:
+            table.add_row(str(r.index), _short(r.title, 50), r.url or "")
+        console.print(table)
+    if failed and len(results) > 1:
+        table = Table(title="Failed items")
         table.add_column("#", justify="right")
         table.add_column("Title")
         table.add_column("Reason")
         for r in failed:
             table.add_row(str(r.index), _short(r.title, 40), r.error or "")
         console.print(table)
+
+    for url, report in reports:
+        for note in report.notes:
+            console.print(f"[yellow]Note:[/yellow] {note}", highlight=False)
+        if report.has_more is False or report.collection_title is None:
+            continue
+        what = "This run covered" if report.has_more else "This run stopped at the limit after"
+        more = "" if report.has_more else " There may be more."
+        console.print(
+            f"[yellow]{what} {_window(report)}.{more}[/yellow]\n"
+            f'  Continue with: spd "{url}" --start {report.next_start}',
+            highlight=False,
+        )
 
 
 if __name__ == "__main__":

@@ -26,8 +26,10 @@ class FakeDownloader:
         self.probe_calls: list[dict] = []
         self.plans = []
 
-    def probe(self, url, *, noplaylist, max_items=None):
-        self.probe_calls.append({"url": url, "noplaylist": noplaylist, "max_items": max_items})
+    def probe(self, url, *, noplaylist, max_items=None, start=1):
+        self.probe_calls.append(
+            {"url": url, "noplaylist": noplaylist, "max_items": max_items, "start": start}
+        )
         return self._probe
 
     def fetch(self, item, plan, workdir, *, noplaylist=True, on_bytes=None, on_postprocess=None):
@@ -50,7 +52,7 @@ def test_single_track(tmp_path):
     request = DownloadRequest("https://youtu.be/a", output_dir=tmp_path)
     events = []
 
-    results = service.download(request, on_progress=events.append, downloader=fake)
+    results = service.download(request, on_progress=events.append, downloader=fake).results
 
     assert [r.ok for r in results] == [True]
     assert results[0].path == tmp_path / "Uploader - Song.webm"
@@ -78,7 +80,7 @@ def test_playlist_continues_after_a_failed_item(tmp_path):
     )
     events = []
 
-    results = service.download(request, on_progress=events.append, downloader=fake)
+    results = service.download(request, on_progress=events.append, downloader=fake).results
 
     assert [(r.index, r.ok) for r in results] == [(1, True), (2, False), (3, True)]
     assert results[1].error == "[fake] 2: Video unavailable"
@@ -88,6 +90,7 @@ def test_playlist_continues_after_a_failed_item(tmp_path):
         "url": request.url,
         "noplaylist": False,
         "max_items": 3,
+        "start": 1,
     }
     assert events[0].collection_title == "Mix" and events[0].total == 3
     assert sum(e.stage is Stage.FINISHED for e in events) == 3
@@ -105,7 +108,7 @@ def test_unexpected_exception_in_one_item_is_contained(tmp_path):
 
     fake.fetch = flaky
     request = DownloadRequest("https://soundcloud.com/a/sets/b", output_dir=tmp_path)
-    results = service.download(request, downloader=fake)
+    results = service.download(request, downloader=fake).results
     assert [r.ok for r in results] == [False, True]
     assert "boom" in results[0].error
 
@@ -128,9 +131,47 @@ def test_empty_playlist_is_an_error(tmp_path):
         )
 
 
-def test_spotify_is_rejected_until_phase_2(tmp_path):
-    with pytest.raises(SpdError, match="Spotify"):
-        service.download(DownloadRequest("https://open.spotify.com/track/abc", output_dir=tmp_path))
+def test_window_reports_what_is_left(tmp_path):
+    entries = [{"id": str(i), "title": f"T{i}"} for i in (3, 4)]
+    fake = FakeDownloader(
+        Probe(info={"_type": "playlist", "title": "Mix"}, entries=entries, reported_count=7)
+    )
+    request = DownloadRequest(
+        "https://www.youtube.com/playlist?list=PL1",
+        output_dir=tmp_path,
+        filename_template="{index} {title}",
+        max_items=2,
+        start=3,
+    )
+    report = service.download(request, downloader=fake)
+    assert fake.probe_calls[0]["start"] == 3
+    assert [r.index for r in report.results] == [3, 4]
+    assert (report.start, report.count, report.total) == (3, 2, 7)
+    assert report.has_more is True and report.next_start == 5
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["03 T3.webm", "04 T4.webm"]
+
+
+def test_window_end_and_unknown_size(tmp_path):
+    def run(entries, reported, max_items):
+        fake = FakeDownloader(
+            Probe(info={"_type": "playlist"}, entries=entries, reported_count=reported)
+        )
+        request = DownloadRequest(
+            "https://soundcloud.com/a/sets/b", output_dir=tmp_path, max_items=max_items
+        )
+        return service.download(request, downloader=fake).has_more
+
+    two = [{"id": "1", "title": "A"}, {"id": "2", "title": "B"}]
+    assert run(two, 2, 2) is False  # reached the reported end
+    assert run(two, None, 2) is None  # hit the cap, size unknown
+    assert run(two, None, 5) is False  # fewer than the cap: that was all
+
+
+def test_start_beyond_the_end(tmp_path):
+    fake = FakeDownloader(Probe(info={"_type": "playlist"}, entries=[]))
+    request = DownloadRequest("https://soundcloud.com/a/sets/b", output_dir=tmp_path, start=50)
+    with pytest.raises(SpdError, match="no item number 50"):
+        service.download(request, downloader=fake)
 
 
 # --- metadata mapping -------------------------------------------------------
@@ -237,3 +278,17 @@ def test_artist_prefix_is_not_repeated_in_title():
     assert track_from_info(info, Platform.SOUNDCLOUD).title == "B"
     info = {"id": "x", "title": "Rick Astley - ", "uploader": "Rick Astley"}
     assert track_from_info(info, Platform.YOUTUBE).title == "Rick Astley - "
+
+
+def test_album_links_get_track_numbers_from_position(tmp_path):
+    entries = [{"id": "1", "title": "A"}, {"id": "2", "title": "B"}]
+    probe = Probe(info={"_type": "playlist", "title": "LP"}, entries=entries, reported_count=2)
+    request = DownloadRequest(
+        "https://music.youtube.com/playlist?list=OLAK5uy_abc", output_dir=tmp_path
+    )
+    report = service.download(request, downloader=FakeDownloader(probe))
+    assert [(r.track.track_number, r.track.track_total) for r in report.results] == [(1, 2), (2, 2)]
+    # A normal playlist is not an album: positions are not track numbers.
+    request = DownloadRequest("https://www.youtube.com/playlist?list=PL1", output_dir=tmp_path)
+    report = service.download(request, downloader=FakeDownloader(probe))
+    assert report.results[0].track.track_number is None
