@@ -1,0 +1,549 @@
+{
+ "https://api.deezer.com/search?limit=10&q=Rick Astley Never Gonna Give You Up": {
+  "status": 200,
+  "json": {
+   "data": [
+    {
+     "id": 14408104,
+     "readable": true,
+     "title": "Never Gonna Give You Up",
+     "title_short": "Never Gonna Give You Up",
+     "title_version": "",
+     "isrc": "GBARL0600786",
+     "duration": 211,
+     "rank": 769702,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1321413,
+      "title": "Reeling In The Decades",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/a37761cd98b72998ff1d8cbfedbf0863/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 3785969592,
+     "readable": true,
+     "title": "Never Gonna Give You Up (Cake Mix)",
+     "title_short": "Never Gonna Give You Up",
+     "title_version": "(Cake Mix)",
+     "isrc": "GBARL8700068",
+     "duration": 347,
+     "rank": 369901,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 901408572,
+      "title": "Extend the 80s - Pop",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/947f3841072b58fe27610df83c257023/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 3816551372,
+     "readable": true,
+     "title": "Never Gonna Give You Up (Cake Mix)",
+     "title_short": "Never Gonna Give You Up",
+     "title_version": "(Cake Mix)",
+     "isrc": "GBARL8700068",
+     "duration": 347,
+     "rank": 296310,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 909591702,
+      "title": "Whenever You Need Somebody (Deluxe Edition / Remastered 2022)",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/f93d54aa0c8411c092d93c65546a8f41/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 3794316162,
+     "readable": true,
+     "title": "Never Gonna Give You Up (Pianoforte)",
+     "title_short": "Never Gonna Give You Up",
+     "title_version": "(Pianoforte)",
+     "isrc": "GB5KW1903177",
+     "duration": 213,
+     "rank": 227233,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 903803602,
+      "title": "Never Gonna Give You Up (Pianoforte)",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/bc4c861c3d5bc2db7c2421f919106953/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 3816551312,
+     "readable": true,
+     "title": "Never Gonna Give You Up (Phil Harding 12\" Mix)",
+     "title_short": "Never Gonna Give You Up",
+     "title_version": "(Phil Harding 12\" Mix)",
+     "isrc": "GBARL1001562",
+     "duration": 444,
+     "rank": 166830,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 909591702,
+      "title": "Whenever You Need Somebody (Deluxe Edition / Remastered 2022)",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/f93d54aa0c8411c092d93c65546a8f41/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 3816551432,
+     "readable": true,
+     "title": "Never Gonna Give You Up (Escape to New York Mix) (Escape to New York Mix)",
+     "title_short": "Never Gonna Give You Up (Escape to New York Mix)",
+     "title_version": "(Escape to New York Mix)",
+     "isrc": "GBARL8700008",
+     "duration": 423,
+     "rank": 138066,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 0,
+     "artist": {
+      "id": 6160,
+      "name": "Rick Astley",
+      "type": "artist"
+     },
+     "album": {
+      "id": 909591702,
+      "title": "Whenever You Need Somebody (Deluxe Edition / Remastered 2022)",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/f93d54aa0c8411c092d93c65546a8f41/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    }
+   ],
+   "total": 49,
+   "next": "https://api.deezer.com/search?q=Rick%20Astley%20Never%20Gonna%20Give%20You%20Up&limit=10&index=10"
+  }
+ },
+ "https://api.deezer.com/album/1321413?": {
+  "status": 200,
+  "json": {
+   "id": 1321413,
+   "title": "Reeling In The Decades",
+   "upc": "5099909182257",
+   "cover_xl": "https://cdn-images.dzcdn.net/images/cover/a37761cd98b72998ff1d8cbfedbf0863/1000x1000-000000-80-0-0.jpg",
+   "genre_id": 132,
+   "genres": {
+    "data": [
+     {
+      "id": 132,
+      "name": "Pop",
+      "type": "genre"
+     }
+    ]
+   },
+   "label": "EMI Ireland",
+   "nb_tracks": 42,
+   "duration": 5387,
+   "fans": 3045,
+   "release_date": "2011-11-04",
+   "record_type": "album",
+   "available": true,
+   "explicit_lyrics": true,
+   "explicit_content_lyrics": 4,
+   "explicit_content_cover": 0,
+   "contributors": [
+    {
+     "id": 108420982,
+     "name": "Various Artists",
+     "radio": true,
+     "type": "artist",
+     "role": "Main"
+    }
+   ],
+   "artist": {
+    "id": 108420982,
+    "name": "Various Artists",
+    "type": "artist"
+   },
+   "type": "album"
+  }
+ },
+ "https://api.deezer.com/track/14408104?": {
+  "status": 200,
+  "json": {
+   "id": 14408104,
+   "readable": true,
+   "title": "Never Gonna Give You Up",
+   "title_short": "Never Gonna Give You Up",
+   "title_version": "",
+   "isrc": "GBARL0600786",
+   "duration": 211,
+   "track_position": 12,
+   "disk_number": 2,
+   "rank": 769702,
+   "release_date": "2011-11-04",
+   "explicit_lyrics": false,
+   "explicit_content_lyrics": 0,
+   "explicit_content_cover": 0,
+   "bpm": 113.3,
+   "gain": -10.9,
+   "contributors": [
+    {
+     "id": 6160,
+     "name": "Rick Astley",
+     "radio": true,
+     "type": "artist",
+     "role": "Main"
+    }
+   ],
+   "track_token": "AAAAAWr59o5q-w_OHsz-WMx5o7lH6pmFFV6607gUGPAHdQmB4xJe-uhX4zPgHetnr5nz69bdqiyjGk_5yO-mJK5UYdS_z1aB6GdmBu5pO9TaJCrp2YvGiKy9JOdklolaEH_nwSUgEzzvAcx71n68ud1Iz-NOg-TXFT2S_4vV0mU_T1-sE9Z7Z8ZZpgF6AiTCSP2LGLYrI45rbQehisuW1-qmdJNHT1RuM-pJIg0DsJBd4Zrq5yr1LfUsiLVd-nnuUymDjQClt9zWA2USFaWJQaWLZHdNTxgkN7S2HTiv_xmKehUeAtDfYTB23udnt8IgRD5E9Ek9PTNRUHp3-FNMm3ebc0LNOxRZLiJRa55CnKePtqBxm_5nGkunpToEe04SElAGLr_jkOOoDHd0mdjHe_-6gM3-W8KHcCCiR801BHY563m1vbsKxxa5H0YSRCgiqdCwbIjNfZ1Z43NQ4NhiPYEW8HWcAv7SskRB2g",
+   "artist": {
+    "id": 6160,
+    "name": "Rick Astley",
+    "radio": true,
+    "type": "artist"
+   },
+   "album": {
+    "id": 1321413,
+    "title": "Reeling In The Decades",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/a37761cd98b72998ff1d8cbfedbf0863/1000x1000-000000-80-0-0.jpg",
+    "release_date": "2011-01-01",
+    "type": "album"
+   },
+   "type": "track"
+  }
+ },
+ "https://lrclib.net/api/get?artist_name=Rick Astley&duration=212&track_name=Never Gonna Give You Up": {
+  "status": 200,
+  "json": {
+   "id": 1009665,
+   "name": "Never Gonna Give You Up",
+   "trackName": "Never Gonna Give You Up",
+   "artistName": "Rick Astley",
+   "albumName": "Whenever You Need Somebody",
+   "duration": 214.0,
+   "instrumental": false,
+   "hasWordSync": false,
+   "plainLyrics": "First placeholder line\nSecond placeholder line\n",
+   "syncedLyrics": "[00:01.00] First placeholder line"
+  }
+ },
+ "https://api.deezer.com/search?limit=10&q=Queen Another One Bites The Dust - Remastered 2011": {
+  "status": 200,
+  "json": {
+   "data": [],
+   "total": 0
+  }
+ },
+ "https://api.deezer.com/search?limit=10&q=Queen Another One Bites The Dust": {
+  "status": 200,
+  "json": {
+   "data": [
+    {
+     "id": 4092324041,
+     "readable": true,
+     "title": "Another One Bites The Dust",
+     "title_short": "Another One Bites The Dust",
+     "title_version": "",
+     "isrc": "GBUM71029605",
+     "duration": 217,
+     "rank": 918200,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1007453881,
+      "title": "The Game",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/156c197582a4d4b40e17d72b79d3df62/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 4380770141,
+     "readable": true,
+     "title": "Another One Bites The Dust (Live in Budapest)",
+     "title_short": "Another One Bites The Dust",
+     "title_version": "(Live in Budapest)",
+     "isrc": "USSM12603627",
+     "duration": 296,
+     "rank": 563336,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1134409491,
+      "title": "Queen Budapest",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/e26e88c6155782c0c18e1327592c3395/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 4092342321,
+     "readable": true,
+     "title": "Another One Bites The Dust (Live At Wembley Stadium / July 1986)",
+     "title_short": "Another One Bites The Dust",
+     "title_version": "(Live At Wembley Stadium / July 1986)",
+     "isrc": "GBCEE0300038",
+     "duration": 293,
+     "rank": 377276,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1007460301,
+      "title": "Live at Wembley Stadium",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/bffe9bbf3a5270200d59f9537c5581ed/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 4092336531,
+     "readable": true,
+     "title": "Another One Bites The Dust (feat. Wyclef Jean & Pras Michel) (Remix)",
+     "title_short": "Another One Bites The Dust (feat. Wyclef Jean & Pras Michel)",
+     "title_version": "(Remix)",
+     "isrc": "GBUM71103764",
+     "duration": 261,
+     "rank": 401320,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1007458691,
+      "title": "The Platinum Collection",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/7d9ac548995daae90ebad9b694e132c5/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 4092314031,
+     "readable": true,
+     "title": "Another One Bites The Dust (Live At Milton Keynes Bowl / June 1982)",
+     "title_short": "Another One Bites The Dust",
+     "title_version": "(Live At Milton Keynes Bowl / June 1982)",
+     "isrc": "GBCEE0400078",
+     "duration": 229,
+     "rank": 302222,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1007451941,
+      "title": "On Fire: Live At The Bowl",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/365fa3f10e91934609df4b97d66e765a/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    },
+    {
+     "id": 4092335291,
+     "readable": true,
+     "title": "Another One Bites The Dust (Live)",
+     "title_short": "Another One Bites The Dust",
+     "title_version": "(Live)",
+     "isrc": "GBCEE0700027",
+     "duration": 240,
+     "rank": 245676,
+     "explicit_lyrics": false,
+     "explicit_content_lyrics": 0,
+     "explicit_content_cover": 2,
+     "artist": {
+      "id": 412,
+      "name": "Queen",
+      "type": "artist"
+     },
+     "album": {
+      "id": 1007458461,
+      "title": "Queen Rock Montreal",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/3af5b7c86864d78664a2fb03f304e70c/1000x1000-000000-80-0-0.jpg",
+      "type": "album"
+     },
+     "type": "track"
+    }
+   ],
+   "total": 151,
+   "next": "https://api.deezer.com/search?q=Queen%20Another%20One%20Bites%20The%20Dust&limit=10&index=10"
+  }
+ },
+ "https://api.deezer.com/album/1007453881?": {
+  "status": 200,
+  "json": {
+   "id": 1007453881,
+   "title": "The Game",
+   "upc": "602527717517",
+   "cover_xl": "https://cdn-images.dzcdn.net/images/cover/156c197582a4d4b40e17d72b79d3df62/1000x1000-000000-80-0-0.jpg",
+   "genre_id": 152,
+   "genres": {
+    "data": [
+     {
+      "id": 152,
+      "name": "Rock",
+      "type": "genre"
+     }
+    ]
+   },
+   "label": "Columbia",
+   "nb_tracks": 10,
+   "duration": 2141,
+   "fans": 1497,
+   "release_date": "2011-06-27",
+   "record_type": "album",
+   "available": true,
+   "explicit_lyrics": false,
+   "explicit_content_lyrics": 0,
+   "explicit_content_cover": 2,
+   "contributors": [
+    {
+     "id": 412,
+     "name": "Queen",
+     "radio": true,
+     "type": "artist",
+     "role": "Main"
+    }
+   ],
+   "artist": {
+    "id": 412,
+    "name": "Queen",
+    "type": "artist"
+   },
+   "type": "album"
+  }
+ },
+ "https://api.deezer.com/track/4092324041?": {
+  "status": 200,
+  "json": {
+   "id": 4092324041,
+   "readable": true,
+   "title": "Another One Bites The Dust",
+   "title_short": "Another One Bites The Dust",
+   "title_version": "",
+   "isrc": "GBUM71029605",
+   "duration": 217,
+   "track_position": 3,
+   "disk_number": 1,
+   "rank": 918200,
+   "release_date": "1980-06-27",
+   "explicit_lyrics": false,
+   "explicit_content_lyrics": 0,
+   "explicit_content_cover": 2,
+   "bpm": 0,
+   "gain": -11,
+   "contributors": [
+    {
+     "id": 412,
+     "name": "Queen",
+     "radio": true,
+     "type": "artist",
+     "role": "Main"
+    }
+   ],
+   "track_token": "AAAAAWr59o5q-w_OGjR33HbFMXdTKJ1-6Yw3FCpUHba8W3eD9mqUXQkzPmUJ1KzRaToppBI9hPdPiL4fkyxOFiSZSg4lFRAkrR6lnbt8dmfM9KEmVl1BHm45ZPP4SWTsMsyXRW0nY_TtODk0kc-dcIDmwEoX_PME3jIQMVM7SLBJiZxeXk_vYDtyVjRKIJXAKyC1CCMv1T66N15yTLIeBnRfMoksl_asq2C75ja_y7fbCRUiFhlgO7gq00KEn4Semov5Z18vX8TFJw4sz1bG18Z_83G6cxZ40-J8PKiLWyloHPunmhHVEywvB9yJUhy4nn50LFq6ijZGiWrmDkYUPhLLxp7rVN4Ph5hjMHWH8L5ysjHakNtgP41e0ulXbjNInZoSqsI8",
+   "artist": {
+    "id": 412,
+    "name": "Queen",
+    "radio": true,
+    "type": "artist"
+   },
+   "album": {
+    "id": 1007453881,
+    "title": "The Game",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/156c197582a4d4b40e17d72b79d3df62/1000x1000-000000-80-0-0.jpg",
+    "release_date": "2011-01-01",
+    "type": "album"
+   },
+   "type": "track"
+  }
+ },
+ "https://lrclib.net/api/get?album_name=The Game&artist_name=Queen&duration=215&track_name=Another One Bites The Dust - Remastered 2011": {
+  "status": 200,
+  "json": {
+   "id": 1612533,
+   "name": "Another One Bites The Dust (Remastered 2011)",
+   "trackName": "Another One Bites The Dust (Remastered 2011)",
+   "artistName": "Queen",
+   "albumName": "The Game",
+   "duration": 215.0,
+   "instrumental": false,
+   "hasWordSync": true,
+   "plainLyrics": "First placeholder line\nSecond placeholder line\n",
+   "syncedLyrics": "[00:01.00] First placeholder line"
+  }
+ },
+ "https://api.deezer.com/search?limit=10&q=jawed Me at the zoo": {
+  "status": 200,
+  "json": {
+   "data": [],
+   "total": 0
+  }
+ },
+ "https://api.deezer.com/search?limit=10&q=Some Channel Rick Astley - Never Gonna Give You Up": {
+  "status": 200,
+  "json": {
+   "data": [],
+   "total": 0
+  }
+ }
+}

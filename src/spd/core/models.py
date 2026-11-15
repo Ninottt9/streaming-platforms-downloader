@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -62,6 +62,24 @@ class Track:
     disc_number: int | None = None
     date: str | None = None  # ISO release date when known, e.g. 1987-11-12
     isrc: str | None = None
+    genre: str | None = None
+    lyrics: str | None = None
+
+
+_GAP_FIELDS = (
+    "album", "year", "duration", "cover_url", "album_artist", "track_number",
+    "track_total", "disc_number", "date", "isrc", "genre", "lyrics",
+)  # fmt: skip
+
+
+def fill_gaps(preferred: Track, fallback: Track) -> Track:
+    """Keep every field of `preferred`, filling only its empty ones from `fallback`."""
+    gaps = {
+        name: getattr(fallback, name)
+        for name in _GAP_FIELDS
+        if getattr(preferred, name) in (None, "") and getattr(fallback, name) not in (None, "")
+    }
+    return replace(preferred, **gaps) if gaps else preferred
 
 
 @dataclass
@@ -137,6 +155,10 @@ class CoreConfig:
     proxy: str | None = None
     spotify_client_id: str | None = None
     spotify_client_secret: str | None = None
+    # Look tracks up in a music catalog to add album, numbers, ISRC and genre.
+    enrich: bool = True
+    # Embed lyrics when a matching text is found.
+    lyrics: bool = True
 
 
 class Stage(StrEnum):

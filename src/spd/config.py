@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     default_format: AudioFormat = AudioFormat.M4A
     max_playlist_items: int = 100
     max_concurrent_jobs: int = 2
+    enrich_metadata: bool = True
+    fetch_lyrics: bool = True
 
     ytdlp_cookies_file: Path | None = None
     ytdlp_cookies_from_browser: str | None = None
@@ -53,6 +55,8 @@ class Settings(BaseSettings):
             proxy=self.ytdlp_proxy,
             spotify_client_id=self.spotify_client_id,
             spotify_client_secret=self.spotify_client_secret,
+            enrich=self.enrich_metadata,
+            lyrics=self.fetch_lyrics,
         )
 
     @property

@@ -210,10 +210,23 @@ def test_clean_error_strips_colors_and_prefix():
     assert clean_error(Exception("\x1b[0;31mERROR:\x1b[0m boom")) == "boom"
 
 
-def test_fetch_403_gets_a_hint_and_is_not_retried(tmp_path):
+def test_fetch_retries_a_403_with_a_fresh_extraction(tmp_path, monkeypatch):
+    monkeypatch.setattr("spd.core.downloader.RETRY_DELAY", 0)
+    final = tmp_path / "a.m4a"
+    final.write_bytes(b"x")
+    info = {"id": "a", "requested_downloads": [{"filepath": str(final)}]}
+    process = MagicMock(side_effect=[DownloadError("ERROR: HTTP Error 403: Forbidden"), info])
+    ydl = _mock_ydl(process_ie_result=process)
+    with patch("spd.core.downloader.yt_dlp.YoutubeDL", return_value=ydl):
+        out = YtDlpDownloader().fetch({"id": "a"}, plan_format(AudioFormat.M4A), tmp_path)
+    assert out == [(info, final)] and process.call_count == 2
+
+
+def test_fetch_gives_up_on_a_persistent_403_with_a_hint(tmp_path, monkeypatch):
+    monkeypatch.setattr("spd.core.downloader.RETRY_DELAY", 0)
     process = MagicMock(side_effect=DownloadError("ERROR: HTTP Error 403: Forbidden"))
     ydl = _mock_ydl(process_ie_result=process)
     with patch("spd.core.downloader.yt_dlp.YoutubeDL", return_value=ydl):
         with pytest.raises(SpdError, match="YTDLP_COOKIES_FILE"):
             YtDlpDownloader().fetch({"id": "a"}, plan_format(AudioFormat.M4A), tmp_path)
-    assert process.call_count == 1
+    assert process.call_count == 3

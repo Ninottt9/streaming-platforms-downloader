@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from spd.core import service
 from spd.core.models import (
     DEFAULT_FILENAME_TEMPLATE,
     AudioFormat,
+    CoreConfig,
     DownloadReport,
     DownloadRequest,
     ProgressEvent,
@@ -78,6 +80,16 @@ def main(
         int,
         typer.Option("--start", "-s", min=1, help="Playlist position to start from."),
     ] = 1,
+    enrich: Annotated[
+        bool | None,
+        typer.Option(
+            "--enrich/--no-enrich",
+            help="Look songs up in a music catalog for album, track number, ISRC and genre.",
+        ),
+    ] = None,
+    lyrics: Annotated[
+        bool | None, typer.Option("--lyrics/--no-lyrics", help="Embed lyrics when found.")
+    ] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show yt-dlp details.")] = False,
 ) -> None:
     logging.basicConfig(
@@ -88,6 +100,11 @@ def main(
     settings = get_settings()
     fmt = audio_format or settings.default_format
     out = output_dir or settings.download_dir
+    config = settings.core
+    if enrich is not None:
+        config = replace(config, enrich=enrich)
+    if lyrics is not None:
+        config = replace(config, lyrics=lyrics)
 
     reports: list[tuple[str, DownloadReport]] = []
     fatal = False
@@ -102,7 +119,7 @@ def main(
                 max_items=max_items,
                 start=start,
             )
-            reports.append((url, _run_one(request)))
+            reports.append((url, _run_one(request, config)))
         except SpdError as exc:
             fatal = True
             console.print(f"[red]✗[/red] {_short(url, 80)}\n  {exc}", highlight=False)
@@ -112,7 +129,7 @@ def main(
         raise typer.Exit(code=1)
 
 
-def _run_one(request: DownloadRequest) -> DownloadReport:
+def _run_one(request: DownloadRequest, config: CoreConfig) -> DownloadReport:
     progress = Progress(
         SpinnerColumn(),
         TextColumn("{task.description}"),
@@ -162,7 +179,7 @@ def _run_one(request: DownloadRequest) -> DownloadReport:
                     )
 
     with progress:
-        return service.download(request, config=get_settings().core, on_progress=on_progress)
+        return service.download(request, config=config, on_progress=on_progress)
 
 
 def _print_summary(reports: list[tuple[str, DownloadReport]], out: Path) -> None:

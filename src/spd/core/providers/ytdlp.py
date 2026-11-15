@@ -26,6 +26,7 @@ from spd.core.models import (
     SpdError,
     Stage,
     Track,
+    fill_gaps,
 )
 
 log = logging.getLogger(__name__)
@@ -133,19 +134,6 @@ def render_filename(template: str, track: Track, index: int) -> Path:
     return Path(*parts)
 
 
-def merge_track(preferred: Track, fallback: Track) -> Track:
-    """Keep every field of `preferred`, filling only its gaps from `fallback`."""
-    gaps = {
-        name: getattr(fallback, name)
-        for name in (
-            "album", "year", "duration", "cover_url", "album_artist",
-            "track_number", "track_total", "disc_number", "date", "isrc",
-        )
-        if getattr(preferred, name) in (None, "") and getattr(fallback, name) not in (None, "")
-    }  # fmt: skip
-    return replace(preferred, **gaps)
-
-
 def download_item(
     downloader: YtDlpDownloader,
     item: dict[str, Any],
@@ -159,6 +147,7 @@ def download_item(
     override: Track | None = None,
     extra_covers: Sequence[str] = (),
     number_as_album: bool = False,
+    enricher: Any = None,
 ) -> list[DownloadResult]:
     """Download, tag and move one item. Shared by every provider.
 
@@ -190,8 +179,19 @@ def download_item(
             track = track_from_info(info, platform)
             covers = cover_candidates(info)
             if override is not None:
-                track = merge_track(override, track)
+                track = fill_gaps(override, track)
                 covers = [u for u in (override.cover_url, *extra_covers) if u] + covers
+            if enricher is not None:
+                known_song = override is not None
+                if override is None:
+                    # Metadata came from an upload: look the song up in a catalog.
+                    enriched = enricher.catalog(track, authoritative=False)
+                    known_song = enriched is not track
+                    if known_song and enriched.cover_url:
+                        covers = [enriched.cover_url, *covers]
+                    track = enriched
+                if known_song or platform is Platform.YOUTUBE_MUSIC or info.get("track"):
+                    track = enricher.add_lyrics(track)
             if number_as_album and track.track_number is None:
                 track = replace(track, track_number=index, track_total=total)
             emit(ProgressEvent(Stage.PROCESSING, index=index, total=total, title=track.title))
@@ -279,8 +279,9 @@ def window_report(
 
 
 class YtDlpProvider:
-    def __init__(self, downloader: YtDlpDownloader) -> None:
+    def __init__(self, downloader: YtDlpDownloader, enricher: Any = None) -> None:
         self.downloader = downloader
+        self.enricher = enricher
 
     def download(
         self, request: DownloadRequest, detected: Detected, emit: ProgressCallback
@@ -328,5 +329,6 @@ class YtDlpProvider:
                 total,
                 emit,
                 number_as_album=detected.kind is Kind.ALBUM and report.total is not None,
+                enricher=self.enricher,
             ),
         )

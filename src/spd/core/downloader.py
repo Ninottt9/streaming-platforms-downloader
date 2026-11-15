@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import islice
@@ -24,6 +25,8 @@ PostprocessHook = Callable[[], None]
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _MAX_URL_HOPS = 5
+RETRIES_ON_403 = 2
+RETRY_DELAY = 2.0
 
 
 @dataclass(frozen=True)
@@ -225,18 +228,26 @@ class YtDlpDownloader:
         opts = self.download_options(
             plan, workdir, noplaylist=noplaylist, on_bytes=on_bytes, on_postprocess=on_postprocess
         )
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.process_ie_result(dict(item), download=True)
-        except DownloadError as exc:
-            message = clean_error(exc)
-            if "HTTP Error 403" in message:
-                # Seen on individual YouTube videos; plain yt-dlp fails the same way.
-                message += (
-                    " (the site refused this stream; try `uv lock --upgrade-package yt-dlp`"
-                    " or set YTDLP_COOKIES_FILE)"
-                )
-            raise SpdError(message) from exc
+        info = None
+        for attempt in range(1 + RETRIES_ON_403):
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.process_ie_result(dict(item), download=True)
+                break
+            except DownloadError as exc:
+                message = clean_error(exc)
+                if "HTTP Error 403" not in message:
+                    raise SpdError(message) from exc
+                # YouTube randomly refuses a freshly issued stream URL; extracting
+                # again a moment later almost always works.
+                if attempt < RETRIES_ON_403:
+                    log.debug("HTTP 403, retrying with a fresh extraction")
+                    time.sleep(RETRY_DELAY)
+                    continue
+                raise SpdError(
+                    message + " (the site keeps refusing this stream; try again later,"
+                    " `uv lock --upgrade-package yt-dlp`, or set YTDLP_COOKIES_FILE)"
+                ) from exc
         if not info:
             raise SpdError("yt-dlp returned no result for this item.")
 

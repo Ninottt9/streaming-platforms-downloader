@@ -274,7 +274,11 @@ def test_scoring_helpers():
     assert base_title("Get Lucky (feat. Pharrell Williams)") == "get lucky"
     assert title_score("Song", "Song (Live)") < 0.6
     assert title_score("Song - Original Mix", "Song") > 0.9
-    assert title_score("Song - Live", "Song (Live at Wembley)") > 0.6
+    assert title_score("Song - Live at Wembley", "Song (Live at Wembley)") > 0.6
+    # An unspecified live take is not assumed to be one particular concert.
+    assert title_score("Song - Live", "Song (Live at Wembley)") < 0.6
+    assert title_score("Song", "Song (Pianoforte)") < 0.6
+    assert title_score("Song", "Song (2022 Remaster)") > 0.9
     assert title_score("Song - 2011 Remaster", "Song") > 0.9
     assert artist_score(["Daft Punk", "Pharrell Williams"], ["Pharrell Williams"]) == 1.0
     assert artist_score(["Pink Floyd"], ["Think Floyd"]) < 1.0

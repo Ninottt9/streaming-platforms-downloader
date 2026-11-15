@@ -93,13 +93,35 @@ def _ratio(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+# Words in a bracket or " - " suffix that do not make it a different recording.
+_NEUTRAL_QUALIFIERS = frozenset(
+    "remaster remastered re mastered version mono stereo original album single studio "
+    "official video audio lyric lyrics hd hq 4k explicit clean deluxe edition bonus track "
+    "digital anniversary the a an of from and in at th feat ft featuring with".split()
+)
+_BRACKET_TEXT = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
+
+
+def qualifier_words(title: str) -> set[str]:
+    """Meaningful words from brackets and " - " suffixes: 'Song (Cake Mix)' -> {cake, mix}."""
+    text = _FEAT.sub(" ", title or "")
+    parts = _BRACKET_TEXT.findall(text)
+    parts += _BRACKETS.sub(" ", text).split(" - ")[1:]
+    words = set(normalize(" ".join(parts)).split())
+    return {w for w in words if not w.isdigit()} - _NEUTRAL_QUALIFIERS
+
+
 def title_score(wanted: str, found: str) -> float:
     full = _ratio(normalize(wanted), normalize(found))
     base = _ratio(base_title(wanted), base_title(found))
-    score = max(full, base)
+    # An exact full title beats one that only agrees after stripping the extras.
+    score = max(full, 0.97 * base)
     # "Song" vs "Song (Live)" share a base title but are different recordings.
     differing = _version_words(wanted) ^ _version_words(found)
-    if differing - _SOFT_VERSION_WORDS:
+    # So are "Song" vs "Song (Pianoforte)": the candidate carries a label the
+    # wanted title does not mention at all.
+    unexplained = qualifier_words(found) - set(normalize(wanted).split())
+    if differing - _SOFT_VERSION_WORDS or unexplained:
         score = min(score, 0.5)  # below MIN_TITLE_SCORE: never accepted
     return score
 
@@ -112,7 +134,7 @@ def artist_score(wanted: Iterable[str], found: Iterable[str]) -> float:
     best = 0.0
     for w in wanted_n:
         for f in found_n:
-            if w == f:
+            if w == f or w.replace(" ", "") == f.replace(" ", ""):
                 return 1.0
             if len(min(w, f, key=len)) >= 4 and (w in f or f in w):
                 best = max(best, 0.9)
@@ -143,6 +165,16 @@ def score(track: Track, candidate: Candidate) -> float | None:
     if title < MIN_TITLE_SCORE or artist < MIN_ARTIST_SCORE:
         return None
     return 0.45 * title + 0.35 * artist + 0.20 * dur
+
+
+def acceptable_matches(track: Track, candidates: Iterable[Candidate]) -> list[Match]:
+    """Every acceptable candidate, best first (stable for equal scores)."""
+    matches = []
+    for candidate in candidates:
+        value = score(track, candidate)
+        if value is not None and value >= ACCEPT_SCORE:
+            matches.append(Match(candidate, value))
+    return sorted(matches, key=lambda m: -m.score)
 
 
 def pick_match(track: Track, candidates: Iterable[Candidate]) -> Match | None:

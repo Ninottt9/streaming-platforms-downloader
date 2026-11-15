@@ -13,6 +13,7 @@ from mutagen.id3 import (
     COMM,
     ID3,
     TALB,
+    TCON,
     TDRC,
     TIT2,
     TPE1,
@@ -20,6 +21,7 @@ from mutagen.id3 import (
     TPOS,
     TRCK,
     TSRC,
+    USLT,
     ID3NoHeaderError,
 )
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
@@ -53,7 +55,7 @@ def tag_file(path: Path, track: Track, cover_jpeg: bytes | None = None) -> bool:
     """Write tags into `path`. Returns False when the container is not supported.
 
     Written when known: title, artist, album, album artist, date, track and disc
-    number, ISRC, source link (as comment) and cover.
+    number, ISRC, genre, lyrics, source link (as comment) and cover.
     """
     ext = path.suffix.lower()
     if ext in (".m4a", ".mp4", ".m4b"):
@@ -92,6 +94,10 @@ def _tag_mp4(path: Path, track: Track, cover: bytes | None) -> None:
         audio["disk"] = [(track.disc_number, 0)]
     if track.isrc:
         audio["----:com.apple.iTunes:ISRC"] = [MP4FreeForm(track.isrc.encode("utf-8"))]
+    if track.genre:
+        audio["\xa9gen"] = [track.genre]
+    if track.lyrics:
+        audio["\xa9lyr"] = [track.lyrics]
     if track.url:
         audio["\xa9cmt"] = [track.url]
     if cover:
@@ -121,6 +127,10 @@ def _tag_mp3(path: Path, track: Track, cover: bytes | None) -> None:
         tags.setall("TPOS", [TPOS(encoding=3, text=str(track.disc_number))])
     if track.isrc:
         tags.setall("TSRC", [TSRC(encoding=3, text=track.isrc)])
+    if track.genre:
+        tags.setall("TCON", [TCON(encoding=3, text=track.genre)])
+    if track.lyrics:
+        tags.setall("USLT", [USLT(encoding=3, lang="eng", desc="", text=track.lyrics)])
     if track.url:
         tags.setall("COMM", [COMM(encoding=3, lang="eng", desc="", text=track.url)])
     if cover:
@@ -146,6 +156,10 @@ def _tag_ogg(audio: OggOpus | OggVorbis, track: Track, cover: bytes | None) -> N
         audio["discnumber"] = [str(track.disc_number)]
     if track.isrc:
         audio["isrc"] = [track.isrc]
+    if track.genre:
+        audio["genre"] = [track.genre]
+    if track.lyrics:
+        audio["lyrics"] = [track.lyrics]
     if track.url:
         audio["comment"] = [track.url]
     if cover:

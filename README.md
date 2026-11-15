@@ -30,11 +30,13 @@ uv run spd <url> [<url> ...]
 | `-t, --template TEXT` | Filename without extension. Default `{artist} - {title}`. Fields: `{title} {artist} {album} {year} {id} {platform} {index}`. `/` makes subfolders: `"{artist}/{index} {title}"`. |
 | `-n, --max-items N` | At most N items of a playlist or album. |
 | `-s, --start N` | Playlist position to start from. When a run stops at `--max-items`, it prints the exact command to continue. |
+| `--no-enrich` | Do not look songs up in the music catalog. |
+| `--no-lyrics` | Do not embed lyrics. |
 | `-v, --verbose` | Show yt-dlp details. |
 
 Every file gets title, artist, a square cover and the source link (as comment)
-embedded, plus album, album artist, release date, track and disc number and
-ISRC when the source provides them. For playlists, a failed item is listed at the end and
+embedded, plus album, album artist, release date, track and disc number, ISRC,
+genre and lyrics when they can be found (see "Metadata" below). For playlists, a failed item is listed at the end and
 does not stop the rest; the exit code is 1 if anything failed.
 
 A YouTube `watch?v=...&list=...` link downloads that one track. Use the
@@ -64,10 +66,33 @@ the 100-track playlist limit: since February 2026 the Web API returns playlist
 items only for playlists the app's user owns. This path is covered by unit
 tests but has not been run against the live API.
 
+## Metadata
+
+What the source site knows is often thin: a YouTube upload has a title and a
+channel name, a Spotify playlist row has no album or track number. So each song
+is also looked up in a music catalog (Deezer) for album, album artist, track and
+disc number, release date, ISRC and genre, and lyrics are fetched from LRCLIB.
+Neither service needs an account.
+
+- A catalog entry is used only when title, artist and length all agree, the same
+  strict rule as for Spotify matching. An ordinary video is left exactly as is.
+- For YouTube and SoundCloud uploads a match also replaces the upload's title
+  ("Song (Official Video) [4K]") with the catalog's ("Song") and the thumbnail
+  with the album cover.
+- For Spotify links, Spotify's own title, artists, date and cover are kept; the
+  catalog only fills what Spotify's page does not provide.
+- If the only catalog entry is on a "Various Artists" compilation, just the
+  genre is taken from it.
+- Lyrics are embedded as plain text, and only when the length matches.
+
+Turn it off with `--no-enrich` and `--no-lyrics`, or `ENRICH_METADATA=false` and
+`FETCH_LYRICS=false`.
+
 ## Cookies
 
-YouTube sometimes answers a single track with HTTP 403. It is usually temporary:
-run the same command again (with `--start` for a playlist). If it keeps
+YouTube randomly answers a track with HTTP 403. The download is retried
+automatically with a fresh link, which almost always works. If a track still
+fails, run the command again later (with `--start` for a playlist). If it keeps
 happening, give yt-dlp your browser session:
 
 - On your own PC: `YTDLP_COOKIES_FROM_BROWSER=firefox` reads the cookies from

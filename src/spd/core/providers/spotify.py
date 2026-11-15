@@ -372,8 +372,13 @@ class YTMusicMatcher:
 
 class SpotifyProvider:
     def __init__(
-        self, downloader: YtDlpDownloader, source: SpotifySource, matcher: YTMusicMatcher
+        self,
+        downloader: YtDlpDownloader,
+        source: SpotifySource,
+        matcher: YTMusicMatcher,
+        enricher: Any = None,
     ) -> None:
+        self.enricher = enricher
         self.downloader = downloader
         self.source = source
         self.matcher = matcher
@@ -412,6 +417,9 @@ class SpotifyProvider:
 
         def handle(track: Track, index: int, total: int) -> list[DownloadResult]:
             track = self.source.enrich(track)
+            if self.enricher is not None:
+                # Adds ISRC (a more exact search key), album, numbers and genre.
+                track = self.enricher.catalog(track, authoritative=True)
             found = self.matcher.match(track)
             if found is None:
                 return [
@@ -428,6 +436,7 @@ class SpotifyProvider:
             return download_item(
                 self.downloader, item, request, plan, Platform.SPOTIFY, index, total, emit,
                 override=tagged, extra_covers=[candidate.cover_url] if candidate.cover_url else [],
+                enricher=self.enricher,
             )  # fmt: skip
 
         return run_items(

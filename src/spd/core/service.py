@@ -18,6 +18,14 @@ from spd.core.models import (
 from spd.core.providers.ytdlp import YtDlpProvider
 
 
+def build_enricher(config: CoreConfig) -> Any:
+    if not (config.enrich or config.lyrics):
+        return None
+    from spd.core.enrich import Enricher
+
+    return Enricher(catalog=config.enrich, lyrics=config.lyrics, proxy=config.proxy)
+
+
 def _ignore(_: ProgressEvent) -> None:
     return None
 
@@ -30,6 +38,7 @@ def download(
     downloader: YtDlpDownloader | None = None,
     spotify_source: Any = None,
     matcher: Any = None,
+    enricher: Any = None,
 ) -> DownloadReport:
     """Download everything behind `request.url`.
 
@@ -54,6 +63,8 @@ def download(
             proxy=config.proxy,
         )
 
+    enricher = enricher or build_enricher(config)
+
     if detected.platform is Platform.SPOTIFY:
         # Imported here so the yt-dlp-only path does not load Spotify/YT Music clients.
         from spd.core.providers import spotify
@@ -62,7 +73,8 @@ def download(
             downloader,
             spotify_source or spotify.build_source(config),
             matcher or spotify.YTMusicMatcher(proxy=config.proxy),
+            enricher,
         )
         return provider.download(request, detected, emit)
 
-    return YtDlpProvider(downloader).download(request, detected, emit)
+    return YtDlpProvider(downloader, enricher).download(request, detected, emit)
