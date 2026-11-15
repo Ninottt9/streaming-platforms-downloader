@@ -1,0 +1,31 @@
+name: spd
+
+services:
+  bot:
+    build:
+      context: .
+      args:
+        # Set by scripts/update.* to today's date so yt-dlp is refreshed.
+        YTDLP_REFRESH: ${YTDLP_REFRESH:-initial}
+    image: spd-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Fixed inside the container, whatever .env says for running on the PC.
+      DATA_DIR: /data
+      DOWNLOAD_DIR: /data/downloads
+      # There is no browser in the container to read cookies from.
+      YTDLP_COOKIES_FROM_BROWSER: ""
+    volumes:
+      # Cache database, temporary files and (optionally) cookies.txt.
+      - spd-data:/data
+    # A stuck download must not keep the container from stopping.
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  spd-data:

@@ -242,7 +242,8 @@ class YtDlpDownloader:
                 # again a moment later almost always works.
                 if attempt < RETRIES_ON_403:
                     log.debug("HTTP 403, retrying with a fresh extraction")
-                    time.sleep(RETRY_DELAY)
+                    # 2 s, then 8 s: the refusals tend to come in short bursts.
+                    time.sleep(RETRY_DELAY * (attempt + 1) ** 2)
                     continue
                 raise SpdError(
                     message + " (the site keeps refusing this stream; try again later,"

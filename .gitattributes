@@ -1,0 +1,4 @@
+# Shell scripts and Docker files run on Linux: never give them Windows line endings.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf

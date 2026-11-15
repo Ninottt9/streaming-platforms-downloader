@@ -2,8 +2,8 @@
 
 Give it a link, get a tagged music file. YouTube, YouTube Music, Spotify, TikTok
 and SoundCloud work, for single tracks, albums and playlists. Use it from the
-command line (`spd`) or as a private Telegram bot (`spd-bot`). Docker
-deployment is planned.
+command line (`spd`) or as a private Telegram bot (`spd-bot`), which also runs
+in Docker.
 
 ## Requirements
 
@@ -85,6 +85,95 @@ Using it:
 
 The bot keeps its cache database and temporary files in `DATA_DIR` (default
 `data/`). Temporary files are deleted as soon as a track is sent.
+
+## Running the bot in Docker
+
+The image contains Python, ffmpeg, Deno and the newest yt-dlp, so the host only
+needs Docker.
+
+```
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+- Settings come from the same `.env` file. Inside the container the data
+  directory is always `/data`, and `YTDLP_COOKIES_FROM_BROWSER` is ignored
+  (there is no browser in there).
+- The cache database and temporary files live in the Docker volume `spd_spd-data`,
+  so they survive rebuilds. `docker compose down` keeps the volume;
+  `docker compose down -v` deletes it.
+- The container restarts by itself after a crash or reboot
+  (`restart: unless-stopped`), as long as Docker itself starts. Only one copy of
+  the bot may run per token: stop `uv run spd-bot` before starting the container.
+- The image is about 1.4 GB, most of it ffmpeg's dependencies.
+
+### Keeping yt-dlp fresh
+
+Every image build installs the newest yt-dlp. `scripts/update.sh` (Linux) and
+`scripts/update.ps1` (Windows) rebuild the image and restart the bot; run one by
+hand when downloads start failing, or on a schedule.
+
+Linux, every Monday at 05:00 (`crontab -e`):
+
+```
+0 5 * * 1 /home/ubuntu/spd/scripts/update.sh >> /home/ubuntu/spd/update.log 2>&1
+```
+
+Windows, the same schedule (run once in PowerShell; adjust the path):
+
+```
+schtasks /Create /TN "spd-bot update" /SC WEEKLY /D MON /ST 05:00 /TR "powershell -ExecutionPolicy Bypass -File D:\path\to\spd\scripts\update.ps1"
+```
+
+### Cookies in Docker
+
+Copy the file into the volume, make it writable for the bot (yt-dlp updates the
+cookies it uses), and point the setting at it:
+
+```
+docker compose cp cookies.txt bot:/data/cookies.txt
+docker compose exec -u root bot chown spd:spd /data/cookies.txt
+```
+
+Then set `YTDLP_COOKIES_FILE=/data/cookies.txt` in `.env` and run
+`docker compose up -d`.
+
+### Moving to a server (Oracle Cloud free tier)
+
+The same image and compose file are used; nothing in the code changes.
+
+1. Create the VM (Ubuntu), then install Docker:
+   `curl -fsSL https://get.docker.com | sudo sh` and
+   `sudo usermod -aG docker $USER` (log out and in again).
+2. Copy the project to the server (`git clone`, or `scp -r` without `.venv`,
+   `data` and `downloads`) and copy your `.env` next to it. No inbound ports
+   need opening: the bot only makes outgoing connections.
+3. Stop the bot on the PC (`docker compose down`), then on the server run
+   `docker compose up -d --build`.
+4. To keep the cache, copy the database across before starting:
+   `docker compose cp bot:/data/bot.sqlite3 .` on the PC, then on the server
+   `docker compose create`, `docker compose cp bot.sqlite3 bot:/data/` and
+   `docker compose exec -u root bot chown spd:spd /data/bot.sqlite3` after start.
+5. Add the cron line from above.
+
+Expect YouTube to be the problem there. It blocks most datacenter addresses
+("Sign in to confirm you're not a bot"), while Spotify metadata, SoundCloud and
+TikTok usually keep working. In order of effort:
+
+1. **Cookies.** Create a throwaway Google account (never your own: the file is a
+   login to it and the account can get restricted), sign in to YouTube in a
+   private browser window, export `cookies.txt` in Netscape format with a
+   browser extension, close the window without signing out, and install the file
+   as described under "Cookies in Docker". Cookies expire; repeat when the
+   errors return.
+2. **A PO-token provider plugin for yt-dlp**, if cookies alone are not enough.
+   See the yt-dlp wiki page "PO Token Guide"; it needs an extra dependency in
+   the image.
+3. **A residential proxy** as a last resort: set `YTDLP_PROXY`. It is used for
+   yt-dlp, Spotify pages, the catalog and lyrics lookups.
+
+Not tested yet: building on Oracle's ARM (Ampere) machines. All parts of the
+image publish ARM builds, but it has only been built and run on x86-64.
 
 ## Spotify
 

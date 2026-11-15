@@ -1,0 +1,17 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+data
+downloads
+tests
+scripts
+cookies.txt
+*.sqlite3
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.claude
+README.md
