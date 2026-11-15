@@ -230,3 +230,10 @@ def test_fetch_gives_up_on_a_persistent_403_with_a_hint(tmp_path, monkeypatch):
         with pytest.raises(SpdError, match="YTDLP_COOKIES_FILE"):
             YtDlpDownloader().fetch({"id": "a"}, plan_format(AudioFormat.M4A), tmp_path)
     assert process.call_count == 3
+
+
+def test_bot_check_error_is_explained():
+    raw = "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser"
+    message = clean_error(Exception(raw))
+    assert "refusing downloads from this server" in message and "cookies" in message
+    assert "--cookies-from-browser" not in message

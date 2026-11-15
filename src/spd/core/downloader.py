@@ -100,6 +100,12 @@ class _YdlLogger:
 
 def clean_error(exc: BaseException) -> str:
     msg = _ANSI.sub("", str(exc)).strip()
+    if "Sign in to confirm" in msg:
+        # What YouTube answers to datacenter addresses without (valid) cookies.
+        return (
+            "YouTube is refusing downloads from this server right now (it asks to sign in). "
+            "The cookies file needs to be added or renewed; see the README, section Cookies."
+        )
     return msg.removeprefix("ERROR:").strip() or exc.__class__.__name__
 
 
