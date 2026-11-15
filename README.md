@@ -176,14 +176,20 @@ Expect YouTube to be the problem there. It blocks most datacenter addresses
 TikTok usually keep working. In order of effort:
 
 1. **Cookies.** Create a throwaway Google account (never your own: the file is a
-   login to it and the account can get restricted), sign in to YouTube in a
-   private browser window, export `cookies.txt` in Netscape format with a
-   browser extension, close the window without signing out, and install the file
-   as described under "Cookies in Docker". Cookies expire; repeat when the
-   errors return.
-2. **A PO-token provider plugin for yt-dlp**, if cookies alone are not enough.
-   See the yt-dlp wiki page "PO Token Guide"; it needs an extra dependency in
-   the image.
+   login to it, and YouTube may block the account). In Firefox, open
+   `about:profiles`, create a profile used only for this, launch it, sign in to
+   YouTube with the throwaway account, and close that window for good. Then:
+
+   ```
+   uv run python scripts/export_firefox_cookies.py "<profile folder>" cookies.txt
+   ```
+
+   and install the file as described under "Cookies in Docker". The profile must
+   not be browsed with afterwards: YouTube replaces the cookies of a session
+   that stays in use, and the exported copy stops working within minutes. To
+   renew, open the profile once, load YouTube, close it, and export again.
+2. **A PO-token provider plugin for yt-dlp** did not help on its own when tried
+   on an Oracle address in November 2026: YouTube still asked to sign in.
 3. **A residential proxy** as a last resort: set `YTDLP_PROXY`. It is used for
    yt-dlp, Spotify pages, the catalog and lyrics lookups.
 
