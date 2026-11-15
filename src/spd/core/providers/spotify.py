@@ -445,5 +445,7 @@ class SpotifyProvider:
             emit,
             title_of=lambda track, i: f"{track.artist} - {track.title}",
             url_of=lambda track: track.url,
+            key_of=lambda track: f"spotify:{track.id}" if track.id else None,
+            request=request,
             handle=handle,
         )

@@ -10,9 +10,11 @@ from spd.core.models import (
     CoreConfig,
     DownloadReport,
     DownloadRequest,
+    Kind,
     Platform,
     ProgressCallback,
     ProgressEvent,
+    Resolved,
     SpdError,
 )
 from spd.core.providers.ytdlp import YtDlpProvider
@@ -28,6 +30,62 @@ def build_enricher(config: CoreConfig) -> Any:
 
 def _ignore(_: ProgressEvent) -> None:
     return None
+
+
+def resolve(
+    url: str,
+    *,
+    config: CoreConfig | None = None,
+    limit: int | None = None,
+    downloader: YtDlpDownloader | None = None,
+    spotify_source: Any = None,
+) -> Resolved:
+    """Find out what a link is (single track or a collection of N) without downloading.
+
+    `limit` bounds how many playlist entries are counted when the site does not
+    report a size; the result then says "at least limit + 1".
+    """
+    config = config or CoreConfig()
+    url = normalize_url(url)
+    detected = detect(url)
+
+    if detected.platform is Platform.SPOTIFY:
+        from spd.core.providers import spotify
+
+        kind, spotify_id = spotify.parse_spotify_url(url)
+        source = spotify_source or spotify.build_source(config)
+        collection = source.fetch(kind, spotify_id)
+        if kind == "track":
+            only = collection.tracks[0]
+            return Resolved(url, detected.platform, detected.kind, False,
+                            title=f"{only.artist} - {only.title}", count=1)  # fmt: skip
+        notes = []
+        if collection.maybe_truncated:
+            notes.append(
+                f"Spotify's public page lists only the first {spotify.EMBED_PLAYLIST_LIMIT} "
+                "tracks; if the playlist is longer, the rest cannot be read."
+            )
+        return Resolved(url, detected.platform, detected.kind, True, title=collection.title,
+                        count=len(collection.tracks), notes=notes)  # fmt: skip
+
+    downloader = downloader or YtDlpDownloader(
+        cookies_file=config.cookies_file,
+        cookies_from_browser=config.cookies_from_browser,
+        proxy=config.proxy,
+    )
+    probe = downloader.probe(
+        url, noplaylist=detected.kind is Kind.TRACK, max_items=limit + 1 if limit else None
+    )
+    if probe.entries is None:
+        return Resolved(url, detected.platform, detected.kind, False,
+                        title=probe.info.get("title"), count=1)  # fmt: skip
+    if probe.reported_count:
+        count, at_least = probe.reported_count, False
+    else:
+        count = len(probe.entries)
+        at_least = bool(limit) and count > limit
+    return Resolved(url, detected.platform, detected.kind, True, title=probe.info.get("title"),
+                    count=count, at_least=at_least)  # fmt: skip
 
 
 def download(

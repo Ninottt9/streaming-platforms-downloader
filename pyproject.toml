@@ -19,10 +19,12 @@ dependencies = [
     # curl-cffi: browser impersonation, which TikTok and some other sites expect.
     "yt-dlp[default,curl-cffi]",
     "ytmusicapi>=1.12.3",
+    "aiogram>=3.32.0",
 ]
 
 [project.scripts]
 spd = "spd.cli:app"
+spd-bot = "spd.bot.main:run"
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14.0"]

@@ -53,6 +53,43 @@ def detect(url: str) -> Detected:
     return Detected(Platform.GENERIC, Kind.UNKNOWN)
 
 
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def url_item_key(url: str) -> str | None:
+    """Identity of a single-track link when the URL alone tells it, else None.
+
+    Matches the keys providers put on results ("youtube:<id>", "spotify:<id>"),
+    so a frontend can recognise a track it already has without any network call.
+    """
+    try:
+        url = normalize_url(url)
+        detected = detect(url)
+    except SpdError:
+        return None
+    if detected.kind is not Kind.TRACK:
+        return None
+    uri = _SPOTIFY_URI.match(url)
+    if uri:
+        return f"spotify:{url.rsplit(':', 1)[-1]}"
+    parsed = urlparse(url)
+    segments = [s for s in parsed.path.split("/") if s]
+    if detected.platform in (Platform.YOUTUBE, Platform.YOUTUBE_MUSIC):
+        host = (parsed.hostname or "").lower()
+        if host == "youtu.be":
+            video = segments[0]
+        elif segments[0] == "watch":
+            video = parse_qs(parsed.query)["v"][0]
+        else:
+            video = segments[1]
+        return f"youtube:{video}" if _YT_ID.match(video) else None
+    if detected.platform is Platform.SPOTIFY:
+        while segments and (segments[0].startswith("intl-") or segments[0] == "embed"):
+            segments = segments[1:]
+        return f"spotify:{segments[1]}"
+    return None
+
+
 def _youtube_kind(host: str, segments: list[str], query: dict, *, music: bool) -> Kind:
     if host == "youtu.be":
         return Kind.TRACK if segments else Kind.UNKNOWN

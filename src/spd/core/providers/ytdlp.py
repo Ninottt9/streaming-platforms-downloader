@@ -195,8 +195,9 @@ def download_item(
             if number_as_album and track.track_number is None:
                 track = replace(track, track_number=index, track_total=total)
             emit(ProgressEvent(Stage.PROCESSING, index=index, total=total, title=track.title))
+            cover = _cover(downloader, covers)
             try:
-                tagging.tag_file(audio_path, track, _cover(downloader, covers))
+                tagging.tag_file(audio_path, track, cover)
             except Exception as exc:  # an untagged file beats no file
                 log.warning("Could not tag %s: %s", audio_path.name, exc)
 
@@ -208,7 +209,14 @@ def download_item(
             shutil.move(str(audio_path), dest)
             results.append(
                 DownloadResult(
-                    index, total, True, track.title, url=track.url, track=track, path=dest
+                    index,
+                    total,
+                    True,
+                    track.title,
+                    url=track.url,
+                    track=track,
+                    path=dest,
+                    cover=cover,
                 )
             )
     return results
@@ -232,16 +240,34 @@ def run_items(
     title_of,
     url_of,
     handle,
+    key_of=lambda item: None,
+    request: DownloadRequest | None = None,
 ) -> DownloadReport:
-    """Run `handle(item, index, total)` for each item; a failure never stops the rest."""
+    """Run `handle(item, index, total)` for each item; a failure never stops the rest.
+
+    Honours `request.should_stop` (checked before each item) and `request.skip`
+    (items the caller already has, identified by `key_of(item)`).
+    """
     total = report.total or (report.start - 1 + len(items))
     emit(ProgressEvent(Stage.RESOLVED, total=total, report=report,
                        collection_title=report.collection_title))  # fmt: skip
-    for index, item in enumerate(items, start=report.start):
+    for done, (index, item) in enumerate(enumerate(items, start=report.start)):
+        if request is not None and request.should_stop is not None and request.should_stop():
+            # Report only what was handled, so next_start points at this item.
+            report.cancelled = True
+            report.count = done
+            report.has_more = True
+            break
         title = title_of(item, index)
+        key = key_of(item)
         emit(ProgressEvent(Stage.STARTED, index=index, total=total, title=title))
         try:
-            item_results = handle(item, index, total)
+            if key and request is not None and request.skip is not None and request.skip(key):
+                item_results = [
+                    DownloadResult(index, total, True, title, url=url_of(item), skipped=True)
+                ]
+            else:
+                item_results = handle(item, index, total)
         except SpdError as exc:
             item_results = [
                 DownloadResult(index, total, False, title, url=url_of(item), error=str(exc))
@@ -255,6 +281,7 @@ def run_items(
                 )
             ]  # fmt: skip
         for result in item_results:
+            result.key = key
             report.results.append(result)
             emit(
                 ProgressEvent(
@@ -262,6 +289,17 @@ def run_items(
                 )
             )
     return report
+
+
+def item_key(platform: Platform, item: dict[str, Any]) -> str | None:
+    """Stable identity of one item, e.g. "youtube:dQw4w9WgXcQ". Used for caching."""
+    ident = item.get("id")
+    if not ident:
+        return None
+    ie = str(item.get("ie_key") or item.get("extractor_key") or "").lower()
+    if ie.startswith("youtube") or platform in (Platform.YOUTUBE, Platform.YOUTUBE_MUSIC):
+        return f"youtube:{ident}"
+    return f"{ie or platform.value}:{ident}"
 
 
 def window_report(
@@ -319,6 +357,8 @@ class YtDlpProvider:
                 item.get("title") or item.get("id") or item.get("url") or f"Item {i}"
             ),
             url_of=lambda item: item.get("webpage_url") or item.get("url"),
+            key_of=lambda item: item_key(detected.platform, item),
+            request=request,
             handle=lambda item, index, total: download_item(
                 self.downloader,
                 item,

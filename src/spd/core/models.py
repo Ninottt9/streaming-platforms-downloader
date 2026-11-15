@@ -97,6 +97,11 @@ class DownloadRequest:
     max_items: int | None = None
     # 1-based position in the playlist to start from (to continue after a cap).
     start: int = 1
+    # Called with an item's key before it is downloaded; return True to skip it
+    # because the caller already has it (the result is marked skipped=True).
+    skip: Callable[[str], bool] | None = None
+    # Checked before each item; return True to stop after the current one.
+    should_stop: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -112,6 +117,12 @@ class DownloadResult:
     # True when the track was skipped because no confident match was found
     # (Spotify -> YouTube Music), as opposed to a download failure.
     unmatched: bool = False
+    # Stable identity of the item (e.g. "youtube:<id>", "spotify:<id>"), when known.
+    key: str | None = None
+    # True when `request.skip` said the caller already has this item.
+    skipped: bool = False
+    # Prepared square JPEG cover, as embedded in the file.
+    cover: bytes | None = None
 
 
 @dataclass
@@ -128,10 +139,16 @@ class DownloadReport:
     # and the site did not report a size). False: this was the end.
     has_more: bool | None = False
     notes: list[str] = field(default_factory=list)
+    # True when `request.should_stop` ended the run early.
+    cancelled: bool = False
 
     @property
     def next_start(self) -> int:
         return self.start + self.count
+
+    @property
+    def is_collection(self) -> bool:
+        return self.collection_title is not None or self.count > 1
 
     @property
     def ok(self) -> list[DownloadResult]:
@@ -144,6 +161,21 @@ class DownloadReport:
     @property
     def unmatched(self) -> list[DownloadResult]:
         return [r for r in self.results if r.unmatched]
+
+
+@dataclass
+class Resolved:
+    """What a link points at, found out without downloading anything."""
+
+    url: str
+    platform: Platform
+    kind: Kind
+    is_collection: bool
+    title: str | None = None
+    # Number of items; with at_least=True the real number is this or more.
+    count: int | None = None
+    at_least: bool = False
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

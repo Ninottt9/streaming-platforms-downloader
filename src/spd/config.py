@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     download_dir: Path = Path("downloads")
+    # Bot state: SQLite cache and temporary files.
+    data_dir: Path = Path("data")
     default_format: AudioFormat = AudioFormat.M4A
     max_playlist_items: int = 100
     max_concurrent_jobs: int = 2

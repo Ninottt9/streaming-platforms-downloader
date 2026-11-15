@@ -1,8 +1,9 @@
 # spd
 
 Give it a link, get a tagged music file. YouTube, YouTube Music, Spotify, TikTok
-and SoundCloud work today, for single tracks, albums and playlists. A Telegram
-bot and Docker deployment are planned.
+and SoundCloud work, for single tracks, albums and playlists. Use it from the
+command line (`spd`) or as a private Telegram bot (`spd-bot`). Docker
+deployment is planned.
 
 ## Requirements
 
@@ -41,6 +42,49 @@ does not stop the rest; the exit code is 1 if anything failed.
 
 A YouTube `watch?v=...&list=...` link downloads that one track. Use the
 `playlist?list=...` link for the whole playlist.
+
+## Telegram bot
+
+A private bot: only the Telegram accounts you list can use it. It uses long
+polling, so it runs on any machine with internet access, no public address
+needed.
+
+Setup:
+
+1. In Telegram, talk to [@BotFather](https://t.me/BotFather), send `/newbot`
+   and follow the prompts. It gives you a token.
+2. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN`.
+3. Set `ALLOWED_USER_IDS` to your numeric Telegram ID. If you do not know it,
+   put any number there for now, start the bot and send it a message: the
+   refusal tells you your ID. Add friends the same way, separated by commas.
+4. Start it:
+
+```
+uv run spd-bot
+```
+
+Using it:
+
+- Send a link. The audio comes back as a file that plays in Telegram's music
+  player, with title, performer, duration and cover.
+- `/format` switches between m4a (default) and mp3. Sources without AAC audio
+  are converted, because Telegram's player supports only those two.
+- A playlist or album link first shows how many tracks it has and asks for
+  confirmation, then sends the tracks one by one.
+- At most `MAX_PLAYLIST_ITEMS` tracks are sent per run. When a playlist is
+  longer, the bot says so before starting and again at the end, with a
+  **Continue** button for the next batch.
+- `/cancel` stops after the current track (with a button to resume) and clears
+  your queue.
+- Each person has one download running at a time, further links wait in their
+  queue; `MAX_CONCURRENT_JOBS` limits downloads across everyone.
+- A track sent once is remembered: sending the same link again, or a playlist
+  containing it, re-sends it instantly without downloading.
+- Files over 50 MB (about 50 minutes of m4a) cannot be sent by a bot and are
+  reported as failed.
+
+The bot keeps its cache database and temporary files in `DATA_DIR` (default
+`data/`). Temporary files are deleted as soon as a track is sent.
 
 ## Spotify
 
