@@ -226,7 +226,14 @@ class JobRunner:
             if report.is_collection and report.has_more is not False:
                 token = self.cache.add_pending(job.user_id, job.url, report.next_start, fmt)
                 buttons = [(continue_label(report, self.max_items), f"go:{token}")]
-            await self._finish(state, summarize(report, state.outcome, self.max_items), buttons)
+            summary = summarize(report, state.outcome, self.max_items)
+            if report.is_collection:
+                # The status message sits above all the tracks just sent. Put the
+                # summary and the Continue button below them, where the user is.
+                await self._finish(state, state.header or f"📃 {short(report.collection_title)}")
+                await self.gateway.send_text(job.chat_id, summary, buttons)
+            else:
+                await self._finish(state, summary, buttons)
             return report
         finally:
             if not task.done():

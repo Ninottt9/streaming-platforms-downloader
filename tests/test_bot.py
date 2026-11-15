@@ -47,7 +47,7 @@ USER, CHAT = 42, 4200
 
 class FakeGateway:
     def __init__(self):
-        self.audios, self.cached, self.texts, self.edits = [], [], [], []
+        self.audios, self.cached, self.texts, self.edits, self.log = [], [], [], [], []
         self.reject_cached = False
         self.fail_upload_of: set[str] = set()
         self._next_id = 100
@@ -71,14 +71,17 @@ class FakeGateway:
     async def send_text(self, chat_id, text, buttons=None):
         self._next_id += 1
         self.texts.append((chat_id, text, buttons))
+        self.log.append(("new", text, buttons))
         return self._next_id
 
     async def edit_text(self, chat_id, message_id, text, buttons=None):
         self.edits.append((message_id, text, buttons))
+        self.log.append(("edit", text, buttons))
 
     @property
     def last(self):
-        return self.edits[-1]
+        """(how, text, buttons) of the most recent message the user saw change."""
+        return self.log[-1]
 
 
 def scripted_download(titles, *, total=None, collection="Mix", fail=(), unmatched=(), sizes=None):
@@ -691,3 +694,15 @@ def test_core_resolve_counts_without_downloading():
         downloader=CoreFakeDownloader(Probe(info={"id": "x", "title": "One"})),
     )
     assert (single.is_collection, single.title, single.count) == (False, "One", 1)
+
+
+def test_playlist_summary_arrives_below_the_tracks(cache, tmp_path):
+    runner, gateway = make_runner(cache, tmp_path, scripted_download(["A", "B"], total=5), None, 2)
+    run(runner, job(url="https://www.youtube.com/playlist?list=PL1"))
+    how, text, buttons = gateway.last
+    assert how == "new" and "cut off at the limit" in text and buttons  # a fresh message
+    assert gateway.edits[-1][1] == "📃 Mix (tracks 1–2 of 5)"  # the old status is left tidy
+
+    single, gateway = make_runner(cache, tmp_path, scripted_download(["S"], collection=None))
+    run(single, job())
+    assert gateway.last[0] == "edit" and gateway.texts == []  # one message is enough
