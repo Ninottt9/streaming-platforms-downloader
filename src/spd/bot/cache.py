@@ -124,6 +124,11 @@ class Cache:
             ).fetchone()
         return (row[0], bool(row[1])) if row else None
 
+    def chosen_langs(self) -> list[tuple[int, str]]:
+        """(user_id, language) for everyone who picked a language themselves."""
+        with self._lock:
+            return self._db.execute("SELECT user_id, lang FROM langs WHERE chosen = 1").fetchall()
+
     def set_lang(self, user_id: int, lang: str, *, chosen: bool) -> None:
         with self._lock, self._db:
             self._db.execute(

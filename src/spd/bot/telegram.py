@@ -10,6 +10,8 @@ from pathlib import Path
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
     BufferedInputFile,
     FSInputFile,
     InlineKeyboardButton,
@@ -17,6 +19,7 @@ from aiogram.types import (
 )
 from PIL import Image
 
+from spd.bot.i18n import MENU
 from spd.bot.jobs import Buttons
 
 log = logging.getLogger(__name__)
@@ -83,6 +86,31 @@ class TelegramGateway:
                     raise
                 await asyncio.sleep(exc.retry_after + 1)
         raise RuntimeError("unreachable")
+
+    async def set_global_menus(self) -> None:
+        """Default command lists: Telegram picks one by the user's app language."""
+        from spd.bot.i18n import DEFAULT
+
+        for lang, entries in MENU.items():
+            commands = [BotCommand(command=c, description=d) for c, d in entries]
+            if lang == DEFAULT:
+                await self.bot.set_my_commands(commands)
+            else:
+                await self.bot.set_my_commands(commands, language_code=lang)
+
+    async def set_menu(self, chat_id: int, lang: str | None) -> None:
+        """Command list for one person, overriding the app-language default.
+
+        Telegram chooses the default list by the app's language, which the bot
+        cannot change; someone who picked a language with /language gets their
+        own list. `lang=None` goes back to the default.
+        """
+        scope = BotCommandScopeChat(chat_id=chat_id)
+        if lang is None:
+            await self.bot.delete_my_commands(scope=scope)
+            return
+        commands = [BotCommand(command=c, description=d) for c, d in MENU[lang]]
+        await self.bot.set_my_commands(commands, scope=scope)
 
     async def send_cached(self, chat_id: int, file_id: str) -> bool:
         try:

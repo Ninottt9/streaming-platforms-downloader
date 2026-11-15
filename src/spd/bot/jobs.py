@@ -65,6 +65,9 @@ class Gateway(Protocol):
         self, chat_id: int, message_id: int, text: str, buttons: Buttons | None = None
     ) -> None: ...
 
+    async def set_menu(self, chat_id: int, lang: str | None) -> None:
+        """Set the "/" command list for one chat; None restores the default."""
+
 
 @dataclass
 class Job:

@@ -8,7 +8,6 @@ import shutil
 import sys
 
 from aiogram import Bot, Dispatcher
-from aiogram.types import BotCommand
 
 from spd.bot.access import Access
 from spd.bot.cache import Cache
@@ -65,25 +64,12 @@ async def main(settings: Settings) -> None:
     access = Access(cache, settings.allowed_user_id_list, settings.admin_user_id_list)
     dispatcher.include_router(build_router(app, access))
     try:
-        await bot.set_my_commands(
-            [
-                BotCommand(command="format", description="Choose m4a or mp3"),
-                BotCommand(command="language", description="English or Russian"),
-                BotCommand(command="cancel", description="Stop the current download"),
-                BotCommand(command="help", description="How to use the bot"),
-                BotCommand(command="users", description="Owner: manage who has access"),
-            ]
-        )
-        await bot.set_my_commands(
-            [
-                BotCommand(command="format", description="Выбрать m4a или mp3"),
-                BotCommand(command="language", description="Русский или английский"),
-                BotCommand(command="cancel", description="Остановить загрузку"),
-                BotCommand(command="help", description="Как пользоваться ботом"),
-                BotCommand(command="users", description="Владелец: управление доступом"),
-            ],
-            language_code="ru",
-        )
+        await gateway.set_global_menus()
+        for user_id, lang in cache.chosen_langs():
+            try:
+                await gateway.set_menu(user_id, lang)
+            except Exception as exc:
+                log.debug("Could not set the menu for %s: %s", user_id, exc)
         me = await bot.get_me()
         log.info(
             "Bot @%s is running for %d allowed user(s).", me.username,

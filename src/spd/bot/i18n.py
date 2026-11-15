@@ -249,6 +249,25 @@ _TEXTS: dict[str, dict[str, str]] = {
 }
 
 
+# The command list Telegram shows when the user types "/".
+MENU: dict[str, list[tuple[str, str]]] = {
+    EN: [
+        ("format", "Choose m4a or mp3"),
+        ("language", "English or Russian"),
+        ("cancel", "Stop the current download"),
+        ("help", "How to use the bot"),
+        ("users", "Owner: manage who has access"),
+    ],
+    RU: [
+        ("format", "Выбрать m4a или mp3"),
+        ("language", "Русский или английский"),
+        ("cancel", "Остановить загрузку"),
+        ("help", "Как пользоваться ботом"),
+        ("users", "Владелец: управление доступом"),
+    ],
+}
+
+
 def t(lang: str, key: str, **values: object) -> str:
     variants = _TEXTS[key]
     text = variants.get(lang) or variants[DEFAULT]

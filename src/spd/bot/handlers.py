@@ -424,6 +424,10 @@ def build_router(app: App, access: Access) -> Router:
             app.cache.set_lang(user.id, lang, chosen=False)
             text = t(lang, "language_auto_set")
         await callback.answer()
+        try:  # the "/" command list follows the same choice
+            await app.gateway.set_menu(user.id, value if value in LANGUAGES else None)
+        except Exception as exc:
+            log.debug("Could not update the command menu: %s", exc)
         if callback.message:
             await app.gateway.edit_text(callback.message.chat.id, callback.message.message_id, text)
 

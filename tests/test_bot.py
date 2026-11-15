@@ -52,6 +52,7 @@ USER, CHAT = 42, 4200
 class FakeGateway:
     def __init__(self):
         self.audios, self.cached, self.texts, self.edits, self.log = [], [], [], [], []
+        self.menus = []
         self.reject_cached = False
         self.fail_upload_of: set[str] = set()
         self._next_id = 100
@@ -81,6 +82,9 @@ class FakeGateway:
     async def edit_text(self, chat_id, message_id, text, buttons=None):
         self.edits.append((message_id, text, buttons))
         self.log.append(("edit", text, buttons))
+
+    async def set_menu(self, chat_id, lang):
+        self.menus.append((chat_id, lang))
 
     @property
     def last(self):
@@ -967,3 +971,17 @@ def test_single_track_failure_in_russian(cache, tmp_path):
     assert "Не нашёл на YouTube Music: A - B" in summarize(
         None, Outcome(unmatched=["A - B"]), 9, "ru"
     )
+
+
+def test_command_menu_exists_in_both_languages_with_the_same_commands():
+    from spd.bot.i18n import MENU
+
+    assert [c for c, _ in MENU["en"]] == [c for c, _ in MENU["ru"]]
+    assert all(1 <= len(d) <= 256 for entries in MENU.values() for _, d in entries)
+
+
+def test_people_who_chose_a_language_are_listed_for_menu_setup(cache):
+    cache.set_lang(1, "ru", chosen=True)
+    cache.set_lang(2, "ru", chosen=False)  # only detected: Telegram's default menu applies
+    cache.set_lang(3, "en", chosen=True)
+    assert sorted(cache.chosen_langs()) == [(1, "ru"), (3, "en")]
