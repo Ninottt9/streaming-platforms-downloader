@@ -187,8 +187,8 @@ TikTok usually keep working. In order of effort:
 3. **A residential proxy** as a last resort: set `YTDLP_PROXY`. It is used for
    yt-dlp, Spotify pages, the catalog and lyrics lookups.
 
-Not tested yet: building on Oracle's ARM (Ampere) machines. All parts of the
-image publish ARM builds, but it has only been built and run on x86-64.
+The image also builds and downloads correctly for ARM (Oracle's Ampere
+machines). That was checked under emulation on a PC, not on a real ARM server.
 
 ## Spotify
 
