@@ -190,6 +190,23 @@ _TEXTS: dict[str, dict[str, str]] = {
         EN: "Nobody else yet. When someone new writes to the bot, you get a request here.",
         RU: "Больше никого нет. Когда боту напишет кто-то новый, сюда придёт запрос.",
     },
+    # --- YouTube watcher (to admins) ---
+    "yt_blocked": {
+        EN: (
+            "⚠️ YouTube has started refusing downloads from the server (it asks to sign "
+            "in). YouTube, YouTube Music and Spotify links will fail until the cookies "
+            'are renewed: README, section "Moving to a server", steps 3–6.'
+        ),
+        RU: (
+            "⚠️ YouTube перестал отдавать загрузки серверу (просит войти в аккаунт). "
+            "Ссылки на YouTube, YouTube Music и Spotify не будут работать, пока не "
+            'обновить cookies: README, раздел "Moving to a server", шаги 3–6.'
+        ),
+    },
+    "yt_ok_again": {
+        EN: "✅ YouTube downloads from the server work again.",
+        RU: "✅ Загрузки с YouTube на сервере снова работают.",
+    },
     # --- jobs ---
     "tracks_window": {EN: "tracks {span}", RU: "треки {span}"},
     "tracks_window_of": {EN: "tracks {span} of {total}", RU: "треки {span} из {total}"},

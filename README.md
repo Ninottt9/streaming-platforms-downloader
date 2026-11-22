@@ -220,6 +220,11 @@ through the tunnel were still working 23 minutes later, which is as far as
 they had been tested when written. When YouTube errors return, repeat steps
 3 to 6 with the same profile (sign in again if asked).
 
+The bot watches for this: every hour (`YOUTUBE_CHECK_MINUTES`, 0 = off) it
+asks YouTube about one short video, and it also notices when a real download
+is refused. The first refusal sends the admins a Telegram message saying the
+cookies need renewing, and a second message follows when YouTube works again.
+
 A **residential proxy** (`YTDLP_PROXY`) is the paid fallback. It is used for
 yt-dlp, Spotify pages, the catalog and lyrics lookups.
 

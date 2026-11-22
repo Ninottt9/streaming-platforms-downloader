@@ -98,13 +98,23 @@ class _YdlLogger:
         log.debug("yt-dlp error: %s", msg)
 
 
+YOUTUBE_BLOCKED = "YouTube is refusing downloads from this server right now"
+# A short, long-lived public video used to test whether YouTube still answers.
+HEALTH_CHECK_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+
+def is_youtube_block(message: str) -> bool:
+    """True for YouTube's "sign in to confirm you're not a bot" refusal."""
+    return YOUTUBE_BLOCKED in message or "Sign in to confirm" in message
+
+
 def clean_error(exc: BaseException) -> str:
     msg = _ANSI.sub("", str(exc)).strip()
     if "Sign in to confirm" in msg:
         # What YouTube answers to datacenter addresses without (valid) cookies.
         return (
-            "YouTube is refusing downloads from this server right now (it asks to sign in). "
-            "The cookies file needs to be added or renewed; see the README, section Cookies."
+            f"{YOUTUBE_BLOCKED} (it asks to sign in). The cookies file needs to be added "
+            "or renewed; see the README, section Moving to a server."
         )
     return msg.removeprefix("ERROR:").strip() or exc.__class__.__name__
 
@@ -280,6 +290,15 @@ class YtDlpDownloader:
         if not out:
             raise SpdError("Nothing was downloaded for this item.")
         return out
+
+    def check(self, url: str = HEALTH_CHECK_URL) -> None:
+        """Ask YouTube for a video's streams without downloading; SpdError if refused."""
+        opts = {**self.base_options(), "noplaylist": True, "format": "bestaudio/best"}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.extract_info(url, download=False)
+        except DownloadError as exc:
+            raise SpdError(clean_error(exc)) from exc
 
     def fetch_bytes(self, url: str, *, max_bytes: int = 20 * 1024 * 1024) -> bytes:
         """Fetch a small resource (cover art) through yt-dlp's network stack (proxy, cookies)."""

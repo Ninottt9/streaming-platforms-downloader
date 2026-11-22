@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     default_format: AudioFormat = AudioFormat.M4A
     max_playlist_items: int = 100
     max_concurrent_jobs: int = 2
+    # Bot: test YouTube this often and message the admins when it starts refusing.
+    # 0 turns the hourly test off (real download errors still trigger the alert).
+    youtube_check_minutes: int = 60
     enrich_metadata: bool = True
     fetch_lyrics: bool = True
 

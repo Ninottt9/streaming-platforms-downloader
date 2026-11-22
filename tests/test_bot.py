@@ -985,3 +985,23 @@ def test_people_who_chose_a_language_are_listed_for_menu_setup(cache):
     cache.set_lang(2, "ru", chosen=False)  # only detected: Telegram's default menu applies
     cache.set_lang(3, "en", chosen=True)
     assert sorted(cache.chosen_langs()) == [(1, "ru"), (3, "en")]
+
+
+def test_runner_passes_download_errors_to_the_error_hook(cache, tmp_path):
+    seen = []
+
+    async def hook(message):
+        seen.append(message)
+
+    runner, gateway = make_runner(cache, tmp_path, scripted_download(["A", "B"], fail={"B"}))
+    runner.on_error = hook
+    run(runner, job(url="https://www.youtube.com/playlist?list=PL1"))
+    assert seen == ["boom"]
+
+    def refused(request, **kwargs):
+        raise SpdError("YouTube is refusing downloads from this server right now (x)")
+
+    runner, gateway = make_runner(cache, tmp_path, refused)
+    runner.on_error = hook
+    run(runner, job())
+    assert seen[-1].startswith("YouTube is refusing")

@@ -12,7 +12,7 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -169,7 +169,10 @@ class JobRunner:
         max_items: int | None,
         download: Callable[..., DownloadReport] = service.download,
         clock: Callable[[], float] = time.monotonic,
+        on_error: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
+        """`on_error` receives every download error message (untranslated)."""
+        self.on_error = on_error
         self.gateway = gateway
         self.cache = cache
         self.config = config
@@ -221,6 +224,7 @@ class JobRunner:
             try:
                 report = await task
             except SpdError as exc:
+                await self._report_error(str(exc))
                 await self._finish(state, f"❌ {tr_error(lang, str(exc))}")
                 return None
             except Exception as exc:
@@ -276,6 +280,7 @@ class JobRunner:
         if not result.ok:
             reason = tr_error(lang, result.error or "") or t(lang, "unknown_error")
             outcome.failed.append((result.title, reason))
+            await self._report_error(result.error)
             return
 
         if result.skipped:
@@ -314,6 +319,14 @@ class JobRunner:
         finally:
             if path is not None:
                 shutil.rmtree(path.parent, ignore_errors=True)
+
+    async def _report_error(self, message: str | None) -> None:
+        if self.on_error is None or not message:
+            return
+        try:
+            await self.on_error(message)
+        except Exception:
+            log.exception("Error hook failed")
 
     # --- status message -------------------------------------------------------------
 

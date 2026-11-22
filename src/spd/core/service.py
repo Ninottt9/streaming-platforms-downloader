@@ -89,6 +89,17 @@ def resolve(
                     count=count, at_least=at_least)  # fmt: skip
 
 
+def check_youtube(config: CoreConfig | None = None) -> None:
+    """Raise SpdError when YouTube refuses this machine; used by the bot's watcher."""
+    config = config or CoreConfig()
+    YtDlpDownloader(
+        cookies_file=config.cookies_file,
+        cookies_from_browser=config.cookies_from_browser,
+        proxy=config.proxy,
+        pot_provider_url=config.pot_provider_url,
+    ).check()
+
+
 def download(
     request: DownloadRequest,
     *,

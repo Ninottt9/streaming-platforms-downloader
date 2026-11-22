@@ -12,10 +12,13 @@ from aiogram import Bot, Dispatcher
 from spd.bot.access import Access
 from spd.bot.cache import Cache
 from spd.bot.handlers import App, build_router
+from spd.bot.health import YouTubeWatch
+from spd.bot.i18n import t
 from spd.bot.jobs import JobRunner
 from spd.bot.queue import JobQueue
 from spd.bot.telegram import TelegramGateway
 from spd.config import Settings, get_settings
+from spd.core import service
 from spd.core.downloader import require_ffmpeg
 from spd.core.models import SpdError
 
@@ -63,6 +66,24 @@ async def main(settings: Settings) -> None:
     dispatcher = Dispatcher()
     access = Access(cache, settings.allowed_user_id_list, settings.admin_user_id_list)
     dispatcher.include_router(build_router(app, access))
+
+    async def tell_admins(ok: bool) -> None:
+        for admin in access.admins:
+            try:
+                await gateway.send_text(
+                    admin, t(app.lang_for(admin), "yt_ok_again" if ok else "yt_blocked")
+                )
+            except Exception as exc:
+                log.warning("Could not send the YouTube alert to %s: %s", admin, exc)
+
+    minutes = settings.youtube_check_minutes
+    watch = YouTubeWatch(
+        check=lambda: service.check_youtube(settings.core),
+        notify=tell_admins,
+        interval=max(minutes, 1) * 60,
+    )
+    app.runner.on_error = watch.observe
+    watch_task = asyncio.create_task(watch.run()) if minutes > 0 else None
     try:
         await gateway.set_global_menus()
         for user_id, lang in cache.chosen_langs():
@@ -77,6 +98,8 @@ async def main(settings: Settings) -> None:
         )  # fmt: skip
         await dispatcher.start_polling(bot, allowed_updates=["message", "callback_query"])
     finally:
+        if watch_task is not None:
+            watch_task.cancel()
         await bot.session.close()
         cache.close()
 
