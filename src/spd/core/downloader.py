@@ -125,10 +125,12 @@ class YtDlpDownloader:
         cookies_file: Path | None = None,
         cookies_from_browser: str | None = None,
         proxy: str | None = None,
+        pot_provider_url: str | None = None,
     ) -> None:
         self.cookies_file = cookies_file
         self.cookies_from_browser = cookies_from_browser
         self.proxy = proxy
+        self.pot_provider_url = pot_provider_url
 
     def base_options(self) -> dict[str, Any]:
         opts: dict[str, Any] = {
@@ -149,6 +151,11 @@ class YtDlpDownloader:
             opts["cookiesfrombrowser"] = (browser.strip().lower(), profile or None, None, None)
         if self.proxy:
             opts["proxy"] = self.proxy
+        if self.pot_provider_url:
+            # Read by the bgutil-ytdlp-pot-provider plugin (installed in the image).
+            opts["extractor_args"] = {
+                "youtubepot-bgutilhttp": {"base_url": [self.pot_provider_url.rstrip("/")]}
+            }
         return opts
 
     def download_options(

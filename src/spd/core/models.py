@@ -185,6 +185,9 @@ class CoreConfig:
     cookies_file: Path | None = None
     cookies_from_browser: str | None = None  # e.g. "firefox"
     proxy: str | None = None
+    # bgutil PO-token provider (HTTP server), e.g. "http://pot:4416". YouTube asks
+    # datacenter addresses for these tokens; see README, "Moving to a server".
+    pot_provider_url: str | None = None
     spotify_client_id: str | None = None
     spotify_client_secret: str | None = None
     # Look tracks up in a music catalog to add album, numbers, ISRC and genre.

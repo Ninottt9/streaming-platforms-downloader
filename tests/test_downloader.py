@@ -237,3 +237,10 @@ def test_bot_check_error_is_explained():
     message = clean_error(Exception(raw))
     assert "refusing downloads from this server" in message and "cookies" in message
     assert "--cookies-from-browser" not in message
+
+
+def test_pot_provider_is_passed_to_the_plugin(tmp_path):
+    plain = YtDlpDownloader().base_options()
+    assert "extractor_args" not in plain
+    opts = YtDlpDownloader(pot_provider_url="http://pot:4416/").base_options()
+    assert opts["extractor_args"] == {"youtubepot-bgutilhttp": {"base_url": ["http://pot:4416"]}}

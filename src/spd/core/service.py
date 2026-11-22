@@ -72,6 +72,7 @@ def resolve(
         cookies_file=config.cookies_file,
         cookies_from_browser=config.cookies_from_browser,
         proxy=config.proxy,
+        pot_provider_url=config.pot_provider_url,
     )
     probe = downloader.probe(
         url, noplaylist=detected.kind is Kind.TRACK, max_items=limit + 1 if limit else None
@@ -119,6 +120,7 @@ def download(
             cookies_file=config.cookies_file,
             cookies_from_browser=config.cookies_from_browser,
             proxy=config.proxy,
+            pot_provider_url=config.pot_provider_url,
         )
 
     enricher = enricher or build_enricher(config)

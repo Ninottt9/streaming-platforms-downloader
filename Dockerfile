@@ -30,7 +30,8 @@ RUN uv sync --locked --no-dev
 # today's date) makes Docker run this step again instead of reusing its cache.
 ARG YTDLP_REFRESH=initial
 RUN echo "yt-dlp refresh: ${YTDLP_REFRESH}" \
-    && uv pip install --python /app/.venv/bin/python --upgrade "yt-dlp[default,curl-cffi]" \
+    && uv pip install --python /app/.venv/bin/python --upgrade \
+        "yt-dlp[default,curl-cffi]" bgutil-ytdlp-pot-provider \
     && yt-dlp --version
 
 # Run as an ordinary user; /data holds the cache database, temp files and cookies.

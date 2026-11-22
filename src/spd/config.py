@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     ytdlp_cookies_file: Path | None = None
     ytdlp_cookies_from_browser: str | None = None
     ytdlp_proxy: str | None = None
+    ytdlp_pot_provider_url: str | None = None
 
     spotify_client_id: str | None = None
     spotify_client_secret: str | None = None
@@ -39,6 +40,7 @@ class Settings(BaseSettings):
         "ytdlp_cookies_file",
         "ytdlp_cookies_from_browser",
         "ytdlp_proxy",
+        "ytdlp_pot_provider_url",
         "spotify_client_id",
         "spotify_client_secret",
         "telegram_bot_token",
@@ -57,6 +59,7 @@ class Settings(BaseSettings):
             cookies_file=self.ytdlp_cookies_file,
             cookies_from_browser=self.ytdlp_cookies_from_browser,
             proxy=self.ytdlp_proxy,
+            pot_provider_url=self.ytdlp_pot_provider_url,
             spotify_client_id=self.spotify_client_id,
             spotify_client_secret=self.spotify_client_secret,
             enrich=self.enrich_metadata,

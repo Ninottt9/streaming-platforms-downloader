@@ -16,6 +16,10 @@ services:
       DOWNLOAD_DIR: /data/downloads
       # There is no browser in the container to read cookies from.
       YTDLP_COOKIES_FROM_BROWSER: ""
+      # The token provider below. Harmless at home, needed on a server.
+      YTDLP_POT_PROVIDER_URL: http://pot:4416
+    depends_on:
+      - pot
     volumes:
       # Cache database, temporary files and (optionally) cookies.txt.
       - spd-data:/data
@@ -26,6 +30,16 @@ services:
       options:
         max-size: "5m"
         max-file: "3"
+
+  # Generates the "PO tokens" YouTube demands from datacenter addresses.
+  pot:
+    image: brainicism/bgutil-ytdlp-pot-provider
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
 
 volumes:
   spd-data:

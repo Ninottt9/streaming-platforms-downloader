@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export YTDLP_REFRESH="$(date +%F)"
+docker compose pull pot
 docker compose build --pull
 docker compose up -d
 docker image prune -f >/dev/null
