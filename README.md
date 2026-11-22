@@ -178,25 +178,50 @@ The same image and compose file are used; nothing in the code changes.
 
 Expect YouTube to be the problem there. It blocks most datacenter addresses
 ("Sign in to confirm you're not a bot"), while Spotify metadata, SoundCloud and
-TikTok usually keep working. In order of effort:
+TikTok usually keep working. What worked on Oracle in November 2026, after
+cookies alone and the token provider alone had both failed, was the two
+together, with the cookies created **through the server's own address**:
 
-1. **Cookies.** Create a throwaway Google account (never your own: the file is a
-   login to it, and YouTube may block the account). In Firefox, open
-   `about:profiles`, create a profile used only for this, launch it, sign in to
-   YouTube with the throwaway account, and close that window for good. Then:
+1. The compose file already runs the token provider (`pot` service) and points
+   the bot at it (`YTDLP_POT_PROVIDER_URL`). Nothing to do.
+2. Create a throwaway Google account (never your own: the cookies are a login to
+   it, and Google may block it).
+3. Open an SSH tunnel from the PC, so a browser can use the server's address:
 
    ```
-   uv run python scripts/export_firefox_cookies.py "<profile folder>" cookies.txt
+   ssh -i <key> -N -D 127.0.0.1:1080 ubuntu@<server-ip>
    ```
 
-   and install the file as described under "Cookies in Docker". The profile must
-   not be browsed with afterwards: YouTube replaces the cookies of a session
-   that stays in use, and the exported copy stops working within minutes. To
-   renew, open the profile once, load YouTube, close it, and export again.
-2. **A PO-token provider plugin for yt-dlp** did not help on its own when tried
-   on an Oracle address in November 2026: YouTube still asked to sign in.
-3. **A residential proxy** as a last resort: set `YTDLP_PROXY`. It is used for
-   yt-dlp, Spotify pages, the catalog and lyrics lookups.
+4. Make a Firefox profile folder that uses the tunnel: create
+   `%APPDATA%\Mozilla\Firefox\Profiles\ytserver\user.js` with
+   `user_pref("network.proxy.type", 1);`,
+   `user_pref("network.proxy.socks", "127.0.0.1");`,
+   `user_pref("network.proxy.socks_port", 1080);`,
+   `user_pref("network.proxy.socks_version", 5);` and
+   `user_pref("network.proxy.socks_remote_dns", true);`, then start
+   `firefox.exe -profile "<that folder>" -no-remote`. Check that
+   https://ifconfig.me shows the server's address.
+5. In that window sign in to YouTube, play a video briefly, open
+   `https://www.youtube.com/robots.txt`, and close the window. Never use that
+   profile or account for YouTube again: YouTube replaces the cookies of a
+   session that stays in use, and the server's copy then stops working.
+6. Export and install:
+
+   ```
+   uv run python scripts/export_firefox_cookies.py "<that folder>" cookies.txt
+   ```
+
+   then copy the file to the server and into the volume as described under
+   "Cookies in Docker", with `YTDLP_COOKIES_FILE=/data/cookies.txt` in `.env`.
+
+Cookies signed in from home and then used on the server died within 5 to 7
+minutes, twice; one of those accounts was blocked by Google. Cookies made
+through the tunnel were still working 23 minutes later, which is as far as
+they had been tested when written. When YouTube errors return, repeat steps
+3 to 6 with the same profile (sign in again if asked).
+
+A **residential proxy** (`YTDLP_PROXY`) is the paid fallback. It is used for
+yt-dlp, Spotify pages, the catalog and lyrics lookups.
 
 The image also builds and downloads correctly for ARM (Oracle's Ampere
 machines). That was checked under emulation on a PC, not on a real ARM server.
