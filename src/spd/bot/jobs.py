@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from spd.bot.cache import Cache
-from spd.bot.i18n import DEFAULT, t, tr_error
+from spd.bot.i18n import DEFAULT, offer_text, t, tr_error
+from spd.bot.i18n import tracks as tracks_text
 from spd.core import service
 from spd.core.models import (
     AudioFormat,
@@ -26,15 +27,22 @@ from spd.core.models import (
     DownloadReport,
     DownloadRequest,
     DownloadResult,
+    NeedsChoice,
     ProgressEvent,
     SpdError,
     Stage,
 )
+from spd.core.providers.clips import sections_from_spec
+from spd.core.timecodes import TimecodeError, format_ts
 
 log = logging.getLogger(__name__)
 
 # The Bot API accepts uploads up to 50 MB.
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+# Keep parts under Telegram's 50 MB with room for tags and cover.
+PART_LIMIT_BYTES = 45 * 1024 * 1024
+# A plain link longer than this gets a question (split / whole / cut) first.
+ASK_LONG_AFTER = 30 * 60
 STATUS_INTERVAL = 2.5  # seconds between status edits (Telegram rate limits)
 MAX_LISTED = 15
 
@@ -52,6 +60,7 @@ class Gateway(Protocol):
         performer: str,
         duration: int | None,
         thumbnail: bytes | None,
+        caption: str | None = None,
     ) -> str:
         """Upload a file; returns its Telegram file_id."""
 
@@ -78,6 +87,8 @@ class Job:
     status_message_id: int
     start: int = 1
     lang: str = DEFAULT
+    # Timecodes, "split" or "whole" (see clips.sections_from_spec); None = plain link.
+    spec: str | None = None
 
 
 @dataclass
@@ -187,6 +198,10 @@ class JobRunner:
         self.work_dir.mkdir(parents=True, exist_ok=True)
         workdir = Path(tempfile.mkdtemp(prefix="job-", dir=self.work_dir))
         fmt = job.fmt.value
+        try:
+            sections, split_tracks = sections_from_spec(job.spec)
+        except TimecodeError:  # checked when the message came in; stay safe anyway
+            sections, split_tracks = None, False
         request = DownloadRequest(
             url=job.url,
             audio_format=job.fmt,
@@ -198,6 +213,11 @@ class JobRunner:
             start=job.start,
             skip=lambda key: self.cache.has_file(key, fmt),
             should_stop=stop.is_set,
+            sections=sections,
+            split_tracks=split_tracks,
+            max_part_bytes=PART_LIMIT_BYTES,
+            # A plain link to something long: ask first (split / whole / timecodes).
+            ask_long_after=ASK_LONG_AFTER if job.spec is None else None,
         )
 
         def work() -> DownloadReport:
@@ -223,6 +243,9 @@ class JobRunner:
                     log.exception("Could not handle %s", event.stage)
             try:
                 report = await task
+            except NeedsChoice as choice:
+                await self._offer(state, choice)
+                return None
             except SpdError as exc:
                 await self._report_error(str(exc))
                 await self._finish(state, f"❌ {tr_error(lang, str(exc))}")
@@ -235,7 +258,9 @@ class JobRunner:
 
             buttons = None
             if report.is_collection and report.has_more is not False:
-                token = self.cache.add_pending(job.user_id, job.url, report.next_start, fmt)
+                token = self.cache.add_pending(
+                    job.user_id, job.url, report.next_start, fmt, job.spec
+                )
                 buttons = [(continue_label(report, self.max_items, lang), f"go:{token}")]
             summary = summarize(report, state.outcome, self.max_items, lang)
             if report.is_collection:
@@ -309,6 +334,9 @@ class JobRunner:
                 performer=track.artist if track else "",
                 duration=int(track.duration) if track and track.duration else None,
                 thumbnail=result.cover,
+                caption=f"⏱ {format_ts(result.clip[0])}–{format_ts(result.clip[1])}"
+                if result.clip
+                else None,
             )
             self.cache.put_file(result.key, fmt, file_id)
             outcome.sent += 1
@@ -319,6 +347,25 @@ class JobRunner:
         finally:
             if path is not None:
                 shutil.rmtree(path.parent, ignore_errors=True)
+
+    async def _offer(self, state: _Run, choice: NeedsChoice) -> None:
+        """A long single item: ask whether to split it, send it whole, or cut it."""
+        job, lang = state.job, state.job.lang
+        self.cache.set_last_link(job.user_id, job.url)
+        buttons: Buttons = []
+        if choice.tracks:
+            token = self.cache.add_pending(job.user_id, job.url, 1, job.fmt.value, "split")
+            buttons.append((t(lang, "offer_split", tracks=tracks_text(lang, choice.tracks)),
+                            f"go:{token}"))  # fmt: skip
+        token = self.cache.add_pending(job.user_id, job.url, 1, job.fmt.value, "whole")
+        if choice.whole_parts > 1:
+            whole = t(lang, "offer_whole_parts", n=choice.whole_parts)
+        else:
+            whole = t(lang, "offer_whole")
+        buttons.append((whole, f"go:{token}"))
+        token = self.cache.add_pending(job.user_id, job.url, 1, job.fmt.value, None)
+        buttons.append((t(lang, "cancel_button"), f"no:{token}"))
+        await self._finish(state, offer_text(lang, choice), buttons)
 
     async def _report_error(self, message: str | None) -> None:
         if self.on_error is None or not message:

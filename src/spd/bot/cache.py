@@ -54,6 +54,11 @@ class Pending:
     url: str
     start: int
     format: str
+    # Timecodes / "split" / "whole" for parts of one video; None for a plain run.
+    spec: str | None = None
+
+
+LAST_LINK_TTL = 6 * 3600
 
 
 class Cache:
@@ -66,6 +71,13 @@ class Cache:
         self._lock = threading.Lock()
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(pending)")}
+            if "spec" not in columns:  # databases from before timecodes
+                self._db.execute("ALTER TABLE pending ADD COLUMN spec TEXT")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS last_links (user_id INTEGER PRIMARY KEY, "
+                "url TEXT NOT NULL, created_at REAL NOT NULL)"
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -183,23 +195,41 @@ class Cache:
 
     # --- pending playlist runs --------------------------------------------------------
 
-    def add_pending(self, user_id: int, url: str, start: int, fmt: str) -> str:
+    def add_pending(
+        self, user_id: int, url: str, start: int, fmt: str, spec: str | None = None
+    ) -> str:
         token = secrets.token_urlsafe(9)
         now = time.time()
         with self._lock, self._db:
             self._db.execute("DELETE FROM pending WHERE created_at < ?", (now - PENDING_TTL,))
             self._db.execute(
-                "INSERT INTO pending (token, user_id, url, start, format, created_at) "
-                "VALUES (?,?,?,?,?,?)",
-                (token, user_id, url, start, fmt, now),
+                "INSERT INTO pending (token, user_id, url, start, format, created_at, spec) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (token, user_id, url, start, fmt, now, spec),
             )
         return token
+
+    def set_last_link(self, user_id: int, url: str) -> None:
+        """The link timecodes sent on their own apply to."""
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO last_links (user_id, url, created_at) VALUES (?,?,?)",
+                (user_id, url, time.time()),
+            )
+
+    def last_link(self, user_id: int) -> str | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT url FROM last_links WHERE user_id = ? AND created_at > ?",
+                (user_id, time.time() - LAST_LINK_TTL),
+            ).fetchone()
+        return row[0] if row else None
 
     def take_pending(self, token: str, user_id: int) -> Pending | None:
         """Fetch and remove; only the user who was offered the button can use it."""
         with self._lock, self._db:
             row = self._db.execute(
-                "SELECT token, user_id, url, start, format FROM pending "
+                "SELECT token, user_id, url, start, format, spec FROM pending "
                 "WHERE token = ? AND user_id = ?",
                 (token, user_id),
             ).fetchone()

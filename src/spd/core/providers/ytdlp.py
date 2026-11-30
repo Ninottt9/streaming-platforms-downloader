@@ -326,13 +326,31 @@ class YtDlpProvider:
     ) -> DownloadReport:
         noplaylist = detected.kind is Kind.TRACK
         plan = plan_format(request.audio_format, transcode=request.transcode)
+        wants_parts = bool(request.sections) or request.split_tracks
         probe = self.downloader.probe(
-            request.url, noplaylist=noplaylist, max_items=request.max_items, start=request.start
+            request.url,
+            noplaylist=noplaylist or wants_parts,
+            max_items=request.max_items,
+            start=1 if wants_parts else request.start,
         )
 
         if probe.entries is None:
-            items = [probe.info]
+            if wants_parts:
+                from spd.core.providers.clips import download_clips
+
+                return download_clips(
+                    self.downloader, probe.info, request, plan, detected, emit, self.enricher
+                )
+            item = probe.info
+            if request.ask_long_after is not None:
+                from spd.core.providers.clips import ask_or_none
+
+                item = self.downloader.extract(item, plan)
+                ask_or_none(item, request, plan)
+            items = [item]
             report = DownloadReport(start=1, count=1, total=1)
+        elif wants_parts:
+            raise SpdError("Timecodes work with a single video or track, not a playlist.")
         else:
             items = probe.entries
             if not items:

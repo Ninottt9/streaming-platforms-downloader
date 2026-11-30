@@ -57,13 +57,15 @@ class FakeGateway:
         self.fail_upload_of: set[str] = set()
         self._next_id = 100
 
-    async def send_audio(self, chat_id, path, *, title, performer, duration, thumbnail):
+    async def send_audio(
+        self, chat_id, path, *, title, performer, duration, thumbnail, caption=None
+    ):
         if title in self.fail_upload_of:
             raise RuntimeError("upload failed")
         assert Path(path).exists(), "file must still exist while uploading"
         self.audios.append(SimpleNamespace(
             chat_id=chat_id, name=Path(path).name, title=title, performer=performer,
-            duration=duration, thumbnail=thumbnail,
+            duration=duration, thumbnail=thumbnail, caption=caption,
         ))  # fmt: skip
         return f"file-{title}"
 

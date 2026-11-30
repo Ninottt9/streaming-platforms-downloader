@@ -67,6 +67,7 @@ class TelegramGateway:
         performer: str,
         duration: int | None,
         thumbnail: bytes | None,
+        caption: str | None = None,
     ) -> str:
         thumb = make_thumbnail(thumbnail)
         for attempt in (1, 2):
@@ -78,6 +79,7 @@ class TelegramGateway:
                     performer=performer[:64] or None,
                     duration=duration,
                     thumbnail=BufferedInputFile(thumb, "cover.jpg") if thumb else None,
+                    caption=caption,
                     request_timeout=UPLOAD_TIMEOUT,
                 )
                 return message.audio.file_id

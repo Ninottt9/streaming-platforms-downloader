@@ -6,6 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from spd.core.timecodes import Segment
 
 DEFAULT_FILENAME_TEMPLATE = "{artist} - {title}"
 
@@ -102,6 +106,17 @@ class DownloadRequest:
     skip: Callable[[str], bool] | None = None
     # Checked before each item; return True to stop after the current one.
     should_stop: Callable[[], bool] | None = None
+    # --- parts of one video (see core/clips.py) ---
+    # Cut these parts out instead of downloading the whole item. Open ends
+    # (tracklist style) run to the next part's start or the end of the media.
+    sections: list[Segment] | None = None
+    # Cut by the video's own chapters, or the tracklist in its description.
+    split_tracks: bool = False
+    # Split any part that would be bigger than this (Telegram's upload limit).
+    max_part_bytes: int | None = None
+    # Without sections: raise NeedsChoice instead of downloading a single item
+    # longer than this many seconds or bigger than max_part_bytes.
+    ask_long_after: float | None = None
 
 
 @dataclass
@@ -123,6 +138,30 @@ class DownloadResult:
     skipped: bool = False
     # Prepared square JPEG cover, as embedded in the file.
     cover: bytes | None = None
+    # (start, end) seconds in the source when this is a cut part.
+    clip: tuple[float, float] | None = None
+
+
+class NeedsChoice(Exception):  # noqa: N818 - a question for the user, not an error
+    """A single long item without timecodes: the frontend should ask what to send."""
+
+    def __init__(
+        self,
+        *,
+        title: str | None,
+        duration: float | None,
+        est_bytes: int | None,
+        tracks: int,
+        tracks_source: str | None,
+        whole_parts: int,
+    ) -> None:
+        super().__init__(title)
+        self.title = title
+        self.duration = duration
+        self.est_bytes = est_bytes
+        self.tracks = tracks  # chapters or description tracklist entries (0 = none)
+        self.tracks_source = tracks_source  # "chapters" | "description" | None
+        self.whole_parts = whole_parts  # messages needed for the whole audio
 
 
 @dataclass

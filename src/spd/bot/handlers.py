@@ -21,6 +21,8 @@ from spd.bot.queue import JobQueue
 from spd.core import service
 from spd.core.detect import detect, normalize_url, url_item_key
 from spd.core.models import AudioFormat, CoreConfig, Kind, Resolved, SpdError
+from spd.core.providers.clips import SPLIT_WORDS, WHOLE_WORDS
+from spd.core.timecodes import TimecodeError, parse_spec
 
 log = logging.getLogger(__name__)
 
@@ -152,6 +154,20 @@ def users_view(access: Access, lang: str = DEFAULT) -> tuple[str, Buttons]:
     return "\n".join(lines), buttons
 
 
+def timecodes_in(text: str) -> str | None:
+    """The part-of-a-video request in a message, or None for a plain link.
+
+    Returns the text without links when it holds timecodes or a split/whole
+    keyword; raises TimecodeError when it holds a malformed timecode.
+    """
+    rest = _URL.sub(" ", text or "").strip()
+    if not rest:
+        return None
+    if rest.lower() in SPLIT_WORDS or rest.lower() in WHOLE_WORDS:
+        return rest
+    return rest if parse_spec(rest) else None
+
+
 def extract_links(text: str | None) -> list[str]:
     links = [m.group(0).rstrip(".,;:!?)]}>") for m in _URL.finditer(text or "")]
     return list(dict.fromkeys(links))[:MAX_LINKS_PER_MESSAGE]
@@ -190,6 +206,7 @@ async def enqueue(
     start: int = 1,
     status_message_id: int | None = None,
     lang: str = DEFAULT,
+    spec: str | None = None,
 ) -> None:
     ahead = app.queue.ahead(user_id)
     if not ahead:
@@ -210,19 +227,38 @@ async def enqueue(
         status_message_id=status_message_id,
         start=start,
         lang=lang,
+        spec=spec,
     )
     app.queue.submit(user_id, lambda stop: app.runner.run(job, stop))
 
 
 async def handle_link(
-    app: App, *, user_id: int, chat_id: int, url: str, lang: str = DEFAULT
+    app: App,
+    *,
+    user_id: int,
+    chat_id: int,
+    url: str,
+    lang: str = DEFAULT,
+    spec: str | None = None,
 ) -> None:
+    """`spec`: timecodes / "chapters" / "whole" for parts of one video, else None."""
     fmt = app.format_for(user_id)
     try:
         url = normalize_url(url)
         detected = detect(url)
     except SpdError as exc:
         await app.gateway.send_text(chat_id, f"❌ {tr_error(lang, str(exc))}")
+        return
+
+    if spec is not None:
+        if detected.kind in (Kind.PLAYLIST, Kind.ALBUM):
+            msg = "Timecodes work with a single video or track, not a playlist."
+            await app.gateway.send_text(chat_id, f"❌ {tr_error(lang, msg)}")
+            return
+        app.cache.set_last_link(user_id, url)
+        # Parts are checked against the cache one by one by the job itself.
+        await enqueue(app, user_id=user_id, chat_id=chat_id, url=url, fmt=fmt, lang=lang,
+                      spec=spec)  # fmt: skip
         return
 
     # A track already sent before goes out again instantly, without downloading.
@@ -234,6 +270,7 @@ async def handle_link(
         app.cache.forget_file(key, fmt.value)
 
     if detected.kind is Kind.TRACK:
+        app.cache.set_last_link(user_id, url)
         await enqueue(app, user_id=user_id, chat_id=chat_id, url=url, fmt=fmt, lang=lang)
         return
 
@@ -250,6 +287,7 @@ async def handle_link(
         return
 
     if not resolved.is_collection:
+        app.cache.set_last_link(user_id, url)
         await enqueue(
             app,
             user_id=user_id,
@@ -468,6 +506,7 @@ def build_router(app: App, access: Access) -> Router:
             fmt=AudioFormat(pending.format),
             start=pending.start,
             lang=lang,
+            spec=pending.spec,
         )
 
     @router.callback_query(F.data.startswith("no:"))
@@ -483,7 +522,24 @@ def build_router(app: App, access: Access) -> Router:
     @router.message(F.text | F.caption)
     async def links(message: Message) -> None:
         lang = lang_of(message.from_user)
-        found = extract_links(message.text or message.caption)
+        text = message.text or message.caption or ""
+        found = extract_links(text)
+        try:
+            spec = timecodes_in(text)
+        except TimecodeError as exc:
+            await message.answer(t(lang, "timecode_error", detail=str(exc)))
+            return
+        if spec is not None:
+            if len(found) > 1:
+                await message.answer(t(lang, "one_link_only"))
+                return
+            url = found[0] if found else app.cache.last_link(message.from_user.id)
+            if url is None:
+                await message.answer(t(lang, "no_link_for_timecodes"))
+                return
+            await handle_link(app, user_id=message.from_user.id, chat_id=message.chat.id,
+                              url=url, lang=lang, spec=spec)  # fmt: skip
+            return
         if not found:
             await message.answer(t(lang, "send_link"))
             return

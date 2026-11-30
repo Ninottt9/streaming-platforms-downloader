@@ -32,6 +32,8 @@ from spd.core.models import (
     SpdError,
     Stage,
 )
+from spd.core.providers.clips import sections_from_spec
+from spd.core.timecodes import TimecodeError
 
 app = typer.Typer(add_completion=False, help="Download audio from a link as a tagged music file.")
 console = Console()
@@ -80,6 +82,16 @@ def main(
         int,
         typer.Option("--start", "-s", min=1, help="Playlist position to start from."),
     ] = 1,
+    cut: Annotated[
+        str | None,
+        typer.Option(
+            "--cut",
+            "-c",
+            help="Only these parts of one video: '1:23-4:56', '0:10-0:40, 2:00-2:30', a "
+            "pasted tracklist ('0:00 Intro' lines), 'chapters' to split by the video's "
+            "chapters or description tracklist, or @file.txt to read it from a file.",
+        ),
+    ] = None,
     enrich: Annotated[
         bool | None,
         typer.Option(
@@ -106,6 +118,20 @@ def main(
     if lyrics is not None:
         config = replace(config, lyrics=lyrics)
 
+    sections, split_tracks = None, False
+    if cut is not None:
+        spec = cut
+        if spec.startswith("@"):
+            spec = Path(spec[1:]).read_text(encoding="utf-8")
+        try:
+            sections, split_tracks = sections_from_spec(spec)
+        except TimecodeError as exc:
+            console.print(f"[red]✗[/red] --cut: {exc}", highlight=False)
+            raise typer.Exit(code=2) from exc
+        if len(urls) > 1:
+            console.print("[red]✗[/red] --cut works with one link at a time.", highlight=False)
+            raise typer.Exit(code=2)
+
     reports: list[tuple[str, DownloadReport]] = []
     fatal = False
     for url in urls:
@@ -118,6 +144,8 @@ def main(
                 transcode=False,
                 max_items=max_items,
                 start=start,
+                sections=sections,
+                split_tracks=split_tracks,
             )
             reports.append((url, _run_one(request, config)))
         except SpdError as exc:

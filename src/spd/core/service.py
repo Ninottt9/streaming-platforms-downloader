@@ -137,6 +137,11 @@ def download(
     enricher = enricher or build_enricher(config)
 
     if detected.platform is Platform.SPOTIFY:
+        if request.sections or request.split_tracks:
+            raise SpdError(
+                "Spotify links can't be cut by timecodes. Send the YouTube link of the same "
+                "song or mix instead."
+            )
         # Imported here so the yt-dlp-only path does not load Spotify/YT Music clients.
         from spd.core.providers import spotify
 

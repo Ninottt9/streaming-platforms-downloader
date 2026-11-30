@@ -300,6 +300,51 @@ class YtDlpDownloader:
         except DownloadError as exc:
             raise SpdError(clean_error(exc)) from exc
 
+    def extract(self, item: dict[str, Any], plan: FormatPlan) -> dict[str, Any]:
+        """Full info for one item, with the audio format chosen (url, size, ...)."""
+        opts = {**self.base_options(), "noplaylist": True, "format": plan.selector}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.process_ie_result(dict(item), download=False)
+        except DownloadError as exc:
+            raise SpdError(clean_error(exc)) from exc
+        if not info:
+            raise SpdError("Nothing found at this link.")
+        return info
+
+    def fetch_range(
+        self,
+        info: dict[str, Any],
+        first: int,
+        last: int,
+        out: Any,
+        *,
+        on_bytes: ByteHook | None = None,
+        chunk: int = 10 * 1024 * 1024,
+    ) -> int:
+        """Write bytes first..last (inclusive) of the chosen format's URL to `out`.
+
+        Fetched in chunks: one long request gets throttled by YouTube.
+        """
+        from yt_dlp.networking import Request
+
+        headers = dict(info.get("http_headers") or {})
+        done, total = 0, last - first + 1
+        with yt_dlp.YoutubeDL(self.base_options()) as ydl:
+            while done < total:
+                a = first + done
+                b = min(last, a + chunk - 1)
+                request = Request(info["url"], headers={**headers, "Range": f"bytes={a}-{b}"})
+                with ydl.urlopen(request) as response:
+                    data = response.read()
+                if not data:
+                    raise SpdError("The site sent no data for this part.")
+                out.write(data[: b - a + 1])
+                done += min(len(data), b - a + 1)
+                if on_bytes:
+                    on_bytes(done, total)
+        return done
+
     def fetch_bytes(self, url: str, *, max_bytes: int = 20 * 1024 * 1024) -> bytes:
         """Fetch a small resource (cover art) through yt-dlp's network stack (proxy, cookies)."""
         with yt_dlp.YoutubeDL(self.base_options()) as ydl:

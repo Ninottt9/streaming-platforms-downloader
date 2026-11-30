@@ -43,6 +43,17 @@ _TEXTS: dict[str, dict[str, str]] = {
             "Send me a link and I'll send back the audio as a tagged music file.\n\n"
             "Works with YouTube, YouTube Music, Spotify, SoundCloud and TikTok: single "
             "tracks, albums and playlists.\n\n"
+            "✂️ Only a part? Put timecodes after the link, in the same message:\n"
+            "https://youtu.be/… 1:23-4:56\n\n"
+            "Several parts, with names (Artist - Title tags them properly):\n"
+            "1:00-4:10 Artist - Song\n"
+            "12:30-15:02 Another one\n\n"
+            "A whole mix by its tracklist (each part lasts until the next starts):\n"
+            "0:00 Intro\n"
+            "3:45 Artist - Track two\n\n"
+            "Or just the word chapters: I split by the video's chapters or the tracklist "
+            "in its description. Timecodes sent on their own apply to your last link. "
+            "Only the needed parts are downloaded.\n\n"
             "/format — choose m4a or mp3\n"
             "/language — English or Russian\n"
             "/cancel — stop the current download and clear your queue\n"
@@ -52,11 +63,47 @@ _TEXTS: dict[str, dict[str, str]] = {
             "Пришлите ссылку, и я отправлю аудио в виде музыкального файла с тегами.\n\n"
             "Работаю с YouTube, YouTube Music, Spotify, SoundCloud и TikTok: отдельные "
             "треки, альбомы и плейлисты.\n\n"
+            "✂️ Нужен только кусок? Напишите таймкоды после ссылки в том же сообщении:\n"
+            "https://youtu.be/… 1:23-4:56\n\n"
+            "Несколько кусков с названиями (Исполнитель - Название попадёт в теги):\n"
+            "1:00-4:10 Исполнитель - Песня\n"
+            "12:30-15:02 Другая песня\n\n"
+            "Весь микс по треклисту (каждый трек длится до начала следующего):\n"
+            "0:00 Интро\n"
+            "3:45 Исполнитель - Второй трек\n\n"
+            "Или просто слово главы: я разделю видео по его главам или по треклисту из "
+            "описания. Таймкоды отдельным сообщением относятся к последней ссылке. "
+            "Скачиваются только нужные куски.\n\n"
             "/format — выбрать m4a или mp3\n"
             "/language — русский или английский\n"
             "/cancel — остановить загрузку и очистить очередь\n"
             "/help — это сообщение"
         ),
+    },
+    # --- parts of one video ---
+    "timecode_error": {
+        EN: (
+            "⚠️ I couldn't read the timecodes ({detail}).\n\nExamples:\n"
+            "1:23-4:56\n0:10-0:40, 2:00-2:30\n0:00 Intro\n3:45 Artist - Song\nchapters"
+        ),
+        RU: (
+            "⚠️ Не получилось разобрать таймкоды ({detail}).\n\nПримеры:\n"
+            "1:23-4:56\n0:10-0:40, 2:00-2:30\n0:00 Интро\n3:45 Исполнитель - Песня\nглавы"
+        ),
+    },
+    "one_link_only": {
+        EN: "Timecodes work with one link at a time. Send the link and its timecodes together.",
+        RU: "Таймкоды работают с одной ссылкой за раз. Пришлите ссылку и таймкоды вместе.",
+    },
+    "no_link_for_timecodes": {
+        EN: "I got the timecodes, but which video are they for? Send the link with them.",
+        RU: "Таймкоды есть, но для какого видео? Пришлите их вместе со ссылкой.",
+    },
+    "offer_split": {EN: "📑 Split into {tracks}", RU: "📑 Разделить: {tracks}"},
+    "offer_whole": {EN: "🎵 Whole audio", RU: "🎵 Целиком"},
+    "offer_whole_parts": {
+        EN: "🎵 Whole audio ({n} parts)",
+        RU: "🎵 Целиком ({n} частей)",
     },
     "help_admin": {
         EN: "\n/users — manage who has access",
@@ -285,6 +332,50 @@ MENU: dict[str, list[tuple[str, str]]] = {
 }
 
 
+def _clock(seconds: float) -> str:
+    s = int(round(seconds))
+    h, rest = divmod(s, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def offer_text(lang: str, choice) -> str:
+    """The question for a long single video (see NeedsChoice)."""
+    title = choice.title or ("Audio" if lang == EN else "Аудио")
+    facts = []
+    if choice.duration:
+        facts.append(_clock(choice.duration))
+    if choice.est_bytes:
+        facts.append(f"~{choice.est_bytes / 2**20:.0f} MB" if lang == EN
+                     else f"~{choice.est_bytes / 2**20:.0f} МБ")  # fmt: skip
+    lines = [f"🎧 {title}", " · ".join(facts), ""]
+    if choice.tracks:
+        where = {
+            EN: {"chapters": "chapters", "description": "description"},
+            RU: {"chapters": "главах", "description": "описании"},
+        }[lang if lang in (EN, RU) else EN].get(choice.tracks_source or "", "")
+        if lang == RU:
+            lines.append(f"📑 Нашёл {tracks(lang, choice.tracks)} в {where}.")
+        else:
+            lines.append(f"📑 Found {tracks(lang, choice.tracks)} in the {where}.")
+    if choice.whole_parts > 1:
+        if lang == RU:
+            lines.append(
+                f"📦 Целиком не влезет в одно сообщение Telegram, поэтому придёт "
+                f"{choice.whole_parts} частями."
+            )
+        else:
+            lines.append(
+                f"📦 Too big for one Telegram message, so the whole audio comes in "
+                f"{choice.whole_parts} parts."
+            )
+    if lang == RU:
+        lines.append("Что отправить? Или пришлите таймкоды, например 1:23-4:56.")
+    else:
+        lines.append("What should I send? Or reply with timecodes, e.g. 1:23-4:56.")
+    return "\n".join(lines)
+
+
 def t(lang: str, key: str, **values: object) -> str:
     variants = _TEXTS[key]
     text = variants.get(lang) or variants[DEFAULT]
@@ -332,6 +423,24 @@ _ERRORS_RU: list[tuple[re.Pattern[str], object]] = [
     (re.compile(r"Download finished but the audio file is missing\."),
      "Загрузка завершилась, но аудиофайл не появился."),
     (re.compile(r"Nothing found at this link\."), "По этой ссылке ничего не найдено."),
+    (re.compile(r"Timecodes work with a single video or track, not a playlist\."),
+     "Таймкоды работают с одним видео или треком, а не с плейлистом."),
+    (re.compile(r"Spotify links can't be cut by timecodes.*", re.S),
+     "Ссылки Spotify нельзя резать по таймкодам. Пришлите ссылку на ту же песню или микс "
+     "с YouTube."),
+    (re.compile(r"This video has no chapters or tracklist.*", re.S),
+     "У этого видео нет глав или треклиста. Пришлите таймкоды после ссылки."),
+    (re.compile(r"This is a live stream.*", re.S),
+     "Это прямой эфир. Пришлите ссылку ещё раз, когда он закончится."),
+    (re.compile(r"Timecodes: (.*?)\.?", re.S), lambda m: f"Таймкоды: {m.group(1)}."),
+    (re.compile(r"That is (\d+) parts; the limit is (\d+) per request\."),
+     lambda m: f"Получается {m.group(1)} кусков, а за раз можно не больше {m.group(2)}."),
+    (re.compile(r"There is no part number (\d+)\."),
+     lambda m: f"Куска с номером {m.group(1)} нет."),
+    (re.compile(r"(\d+) part\(s\) were too big for one message.*", re.S),
+     lambda m: f"Кусков, слишком больших для одного сообщения: {m.group(1)}. "
+               "Они придут частями."),
+    (re.compile(r"Cutting the audio failed.*", re.S), "Не получилось вырезать кусок аудио."),
 ]  # fmt: skip
 
 
