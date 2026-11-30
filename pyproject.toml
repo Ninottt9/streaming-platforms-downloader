@@ -1,0 +1,26 @@
+[project]
+name = "spd"
+version = "0.1.0"
+description = "One tool to download audio from YouTube, YouTube Music, Spotify, TikTok and more"
+requires-python = ">=3.11"
+dependencies = [
+    "yt-dlp[default]",
+    "typer>=0.12",
+]
+
+[project.scripts]
+spd = "spd.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
