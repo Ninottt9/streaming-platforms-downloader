@@ -33,8 +33,9 @@ def cut_cmd(
         "--mode", help="auto: choose the cheaper strategy; ranges: download only the parts; "
                        "full: download everything once, then cut locally.")] = CutMode.AUTO,
     output_dir: Annotated[Path, typer.Option("--output-dir", "-o")] = Path("."),
-    cookies: Annotated[Optional[Path], typer.Option(help="cookies.txt for sites that need login.")] = None,
-    proxy: Annotated[Optional[str], typer.Option(help="Proxy URL for yt-dlp.")] = None,
+    cookies: Annotated[Optional[Path], typer.Option(
+        envvar="YTDLP_COOKIES_FILE", help="cookies.txt for sites that need login.")] = None,
+    proxy: Annotated[Optional[str], typer.Option(envvar="YTDLP_PROXY", help="Proxy URL for yt-dlp.")] = None,
 ) -> None:
     """Download one or several parts of a long video/mix as separate tracks."""
     spec_parts = list(timecodes or [])

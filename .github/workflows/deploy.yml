@@ -1,0 +1,49 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: astral-sh/setup-uv@v6
+      - name: Run tests
+        run: uv sync --frozen && uv run pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.ORACLE_HOST }}
+      USER: ${{ secrets.ORACLE_USER }}
+      KEY: ${{ secrets.ORACLE_SSH_KEY }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '~/streaming-platforms-downloader' }}
+    steps:
+      - name: Check deploy secrets
+        id: check
+        run: |
+          if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$KEY" ]; then
+            echo "::notice::Deploy skipped: set ORACLE_HOST, ORACLE_USER and ORACLE_SSH_KEY repository secrets to enable it."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy to Oracle and smoke-test
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+            "$USER@$HOST" "cd $DEPLOY_PATH && git fetch origin '${{ github.ref_name }}' && \
+              git checkout -f 'origin/${{ github.ref_name }}' -- deploy/update.sh && \
+              bash deploy/update.sh '${{ github.ref_name }}'"
