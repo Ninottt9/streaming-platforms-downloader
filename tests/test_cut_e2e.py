@@ -141,3 +141,52 @@ def test_mp3_output(server, tmp_path):
     assert res.tracks[0].path.suffix == ".mp3"
     assert info["format"]["tags"]["artist"] == "X"
     assert float(info["format"]["duration"]) == pytest.approx(10, abs=0.3)
+
+
+def probed(url):
+    from spd.core.cutting import probe
+    m = probe(url, ydl_opts={"proxy": ""})
+    m.raw["duration"] = LENGTH  # direct file links carry no duration; a real site would
+    return m
+
+
+def test_probe_and_whole_file(server, tmp_path):
+    url, served, total = server
+    m = probed(url)
+    assert not m.is_playlist and m.title == "mix"
+    served["bytes"] = 0
+    res = run(url, "0:00-", tmp_path, info=m.raw)
+    assert [t.path.name for t in res.tracks] == ["mix.m4a"]
+    assert float(probe(res.tracks[0].path)["format"]["duration"]) == pytest.approx(LENGTH, abs=0.5)
+    assert res.plan.mode == CutMode.FULL
+
+
+def test_track_numbers_and_thumbnail_flag(server, tmp_path):
+    url, _, _ = server
+    from spd.core.timecodes import Segment
+    res = run(url, [Segment(120, 130, "Third")], tmp_path, info=probed(url).raw,
+              track_numbers=[3], track_total=12, thumbnail=True)
+    assert res.tracks[0].path.name == "03. Third.m4a"
+    assert probe(res.tracks[0].path)["format"]["tags"]["track"] == "3/12"
+    assert res.thumbnail is None  # the test server has no thumbnail
+
+
+@pytest.mark.parametrize("stage", ["download", "cut"])
+def test_cancel(server, tmp_path, stage):
+    from spd.core.cutting import Cancelled
+    url, _, _ = server
+
+    def progress(p):
+        if p.stage == stage and (stage == "cut" or p.fraction):
+            raise Cancelled()
+
+    with pytest.raises(Cancelled):
+        run(url, "0:00-5:00", tmp_path, info=probed(url).raw, mode=CutMode.FULL, progress=progress)
+    assert not list(tmp_path.glob("*.m4a"))
+
+
+def test_whole_file_when_length_is_unknown(server, tmp_path):
+    url, _, _ = server
+    res = run(url, "0:00-", tmp_path)  # direct link: yt-dlp reports no duration
+    assert [t.path.name for t in res.tracks] == ["mix.m4a"]
+    assert res.tracks[0].end == pytest.approx(LENGTH, abs=0.5)

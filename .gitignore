@@ -6,3 +6,5 @@ dist/
 .env
 downloads/
 .spd-*/
+data/
+*.bundle
