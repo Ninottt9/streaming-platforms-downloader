@@ -31,6 +31,7 @@ uv run spd <url> [<url> ...]
 | `-t, --template TEXT` | Filename without extension. Default `{artist} - {title}`. Fields: `{title} {artist} {album} {year} {id} {platform} {index}`. `/` makes subfolders: `"{artist}/{index} {title}"`. |
 | `-n, --max-items N` | At most N items of a playlist or album. |
 | `-s, --start N` | Playlist position to start from. When a run stops at `--max-items`, it prints the exact command to continue. |
+| `-c, --cut TEXT` | Only parts of one video, see "Parts of a video" below. `@file.txt` reads the timecodes from a file. |
 | `--no-enrich` | Do not look songs up in the music catalog. |
 | `--no-lyrics` | Do not embed lyrics. |
 | `-v, --verbose` | Show yt-dlp details. |
@@ -42,6 +43,44 @@ does not stop the rest; the exit code is 1 if anything failed.
 
 A YouTube `watch?v=...&list=...` link downloads that one track. Use the
 `playlist?list=...` link for the whole playlist.
+
+## Parts of a video
+
+Timecodes cut one video or track into separate tagged files. In the bot, write
+them after the link in the same message (or alone, for the last link you sent);
+on the command line, pass them with `--cut`.
+
+| Write | Get |
+| --- | --- |
+| `1:23-4:56` | one part |
+| `0:10-0:40, 2:00-2:30` | two parts |
+| `1:00-4:10 Artist - Song` | a part tagged as that artist and title |
+| `0:00 Intro` / `3:45 Artist - Track two` (one per line) | a pasted tracklist: each part lasts until the next one starts, the last until the end |
+| `1:23-` / `-0:30` | from 1:23 to the end / the first 30 seconds |
+| `chapters` (`главы`) | split by the video's chapters, or the tracklist in its description |
+
+Also accepted: `1:02:03`, `90-150`, `2m30s-3m`, `[01:02] Song`, `1. Song 3:45`.
+
+Only the needed audio is downloaded, chosen per request:
+
+- **Byte ranges** when the parts are a small share of a long video: YouTube's
+  m4a streams carry an index, so each part is fetched with one request. A
+  3-minute part of a 2.7-hour mix is about 3 MB and arrives in a few seconds.
+- **One full download, cut locally** when the parts cover half the video or
+  more, when the whole file is small anyway (under 20 MB), or when the stream
+  has no index (SoundCloud, TikTok and others).
+
+Cuts are lossless stream copies; mp3 and opus are encoded from the cut part
+only. Parts are tagged with the video as album and numbered; "Artist - Title"
+names are looked up in the music catalog like any other song (genre, cover,
+lyrics), and for "Artist - Album (Full Album)" videos artist and album come
+from the title.
+
+In the bot, a plain link to anything longer than 30 minutes, or too big for
+one Telegram message, first asks what to send: split by its chapters or
+tracklist, the whole audio (in parts if it is over 50 MB), or your timecodes.
+Parts too big for one message are split automatically, and the usual cap and
+**Continue** button apply when there are more parts than `MAX_PLAYLIST_ITEMS`.
 
 ## Telegram bot
 
